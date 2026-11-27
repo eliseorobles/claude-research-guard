@@ -1,6 +1,6 @@
 ---
 name: research-guard
-description: Delegate source research to Codex or independent review to Antigravity from Claude Code. Verify performance claims, preserve earlier requirements across edits, and check lossless Grafana dashboard splits and merges.
+description: Delegate source research to Codex or independent review to Antigravity from Claude Code. Verify performance claims, preserve earlier requirements across edits, and recover a Grafana dashboard from verified panel splits.
 ---
 
 # Research Guard
@@ -67,7 +67,16 @@ python3 "$helper" check-split "$trial/baseline.json" "$trial/split"
 python3 "$helper" check-merged "$trial/baseline.json" "$trial/merged.json"
 ```
 
-Adopt a staged result only after its check passes. Before replacing working files, recheck the current inputs against the baseline so you can reconcile edits made during staging. Verify the result at its final path. On failure, retain the working files and inspect the reported differences. For a lossless merge, use the verified base metadata, the complete panel objects from the split, and the original sequence of panel IDs. Stage the correction and rerun the merge check. A rejected candidate counts as a failed edit until a corrected candidate passes.
+When a proposed merge fails, retain it for diagnosis. To complete the lossless merge, use the verified split files and the original baseline. Choose a **new output path outside the split directory**. The recovery command reads the actual settings and complete panel objects from the split and arranges panels by their IDs in the baseline's order.
+
+```sh
+python3 "$helper" recover "$trial/baseline.json" "$trial/split" "$trial/recovered.json"
+python3 "$helper" check-merged "$trial/baseline.json" "$trial/recovered.json"
+```
+
+If a split file is missing or has changed, recovery stops. Restore an accepted copy or reconcile the intended change before retrying. The baseline contains fingerprints and panel order. It cannot supply a missing query or setting. Verification compares parsed JSON and preserves array order. Whitespace and object-key order may differ in the recovered file.
+
+Adopt a staged result only after its check passes. Before replacing working files, recheck the current inputs against the baseline so you can reconcile edits made during staging. Verify the result at its final path. In the handoff, identify the rejected proposal, the recovered file, and which file was actually adopted.
 
 If a merge starts without a baseline, recover the accepted pre-split dashboard from version control or a saved handoff and snapshot it first. Grouped panel files alone can lose the ordering between groups. If the original cannot be recovered, report that the lossless merge is unverified. For an intentional settings or panel change, establish the newly accepted dashboard before using it as a baseline for a subsequent lossless transformation.
 

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
+  <title id="title">Recovering a Grafana dashboard</title>
+  <desc id="description">Five saved model attempts to merge one dashboard. The UID check delivered one exact dashboard and four changed dashboards. Detect and hold delivered one exact dashboard and withheld four. Detect and recover delivered five exact dashboards, four by local recovery. Exact means matching parsed JSON values and array order. No additional model calls were used.</desc>
+  <defs>
+    <g id="exact">
+      <rect width="94" height="58" rx="12" fill="#A5E5CA"/>
+      <path d="m33 29 10 10 19-21" fill="none" stroke="#104D40" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="changed">
+      <rect width="94" height="58" rx="12" fill="#F2B49A"/>
+      <path d="M33 23h28m-28 12h28m-7-20-14 28" fill="none" stroke="#602F21" stroke-width="4.6" stroke-linecap="round"/>
+    </g>
+    <g id="held">
+      <rect width="94" height="58" rx="12" fill="#B6CBD8"/>
+      <path d="M40.5 18v22m13-22v22" fill="none" stroke="#294B60" stroke-width="6" stroke-linecap="round"/>
+    </g>
+    <g id="recovered">
+      <rect width="94" height="58" rx="12" fill="#A5E5CA"/>
+      <path d="M34 24a15 15 0 1 1 1 14m-1-22v9h9" fill="none" stroke="#104D40" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="m42.5 29 4 4 7.4-8" fill="none" stroke="#104D40" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <rect width="1200" height="630" rx="20" fill="#14302E"/>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <text x="56" y="85" font-size="57" font-weight="700" letter-spacing="-1.6" fill="#F8F6EB">Recovering a Grafana dashboard</text>
+    <text x="58" y="134" font-size="31" fill="#C5D7CE">Five saved model attempts to merge one dashboard</text>
+    <path d="M56 163h1088M56 278h1088M56 393h1088M56 508h1088" fill="none" stroke="#40605A" stroke-width="1.5"/>
+
+    <g fill="#FAF8ED">
+      <text x="56" y="212" font-size="38" font-weight="600" letter-spacing="-.5">UID check</text>
+      <text x="56" y="327" font-size="38" font-weight="600" letter-spacing="-.5">Detect and hold</text>
+      <text x="56" y="442" font-size="38" font-weight="600" letter-spacing="-.5">Detect and recover</text>
+    </g>
+    <g font-size="28" fill="#C5D7CE">
+      <text x="58" y="251">1 exact · 4 changed</text>
+      <text x="58" y="366">1 exact · 4 withheld</text>
+      <text x="58" y="481">5 exact · 4 recovered locally</text>
+    </g>
+    <g aria-hidden="true">
+      <g transform="translate(0 192)">
+        <use x="618" xlink:href="#exact"/>
+        <use x="726" xlink:href="#changed"/>
+        <use x="834" xlink:href="#changed"/>
+        <use x="942" xlink:href="#changed"/>
+        <use x="1050" xlink:href="#changed"/>
+      </g>
+      <g transform="translate(0 307)">
+        <use x="618" xlink:href="#exact"/>
+        <use x="726" xlink:href="#held"/>
+        <use x="834" xlink:href="#held"/>
+        <use x="942" xlink:href="#held"/>
+        <use x="1050" xlink:href="#held"/>
+      </g>
+      <g transform="translate(0 422)">
+        <use x="618" xlink:href="#exact"/>
+        <use x="726" xlink:href="#recovered"/>
+        <use x="834" xlink:href="#recovered"/>
+        <use x="942" xlink:href="#recovered"/>
+        <use x="1050" xlink:href="#recovered"/>
+      </g>
+    </g>
+    <g font-size="27" fill="#D7E2D9">
+      <text x="58" y="555">Exact means the parsed JSON values and array order match the original.</text>
+      <text x="58" y="595" fill="#A5E5CA" font-weight="600">Local recovery used no additional model calls.</text>
+    </g>
+  </g>
+</svg>

@@ -1,6 +1,6 @@
 {
   "name": "research-guard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Delegate research and review from Claude Code and verify that protected data survives edits.",
   "license": "MIT",
   "author": {"name": "Eliseo Robles"},

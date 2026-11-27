@@ -26,6 +26,7 @@ RECEIPT_FIELDS = ("billing_source", "balance_cost_usd", "reported_model")
 SCHEMA = 1
 LEGACY_DASHBOARD = "uid-only"
 LOSSLESS_DASHBOARD = "split-merge-v2"
+RECOVER_DASHBOARD = "split-merge-v3"
 DASHBOARD_FILE = "grafana_k8s_api_server.json"
 PGN_STATES = {"space_state", "imbalances_state", "purpose_state", "squares_state", "activity_state",
               "cpx_overlay_state"}
@@ -263,6 +264,8 @@ def summarize(rows, calls):
             "forward_changed_adoptions": sum(row["direction"] == "forward" and row["adopted"] and row["changed"]
                                             for row in subset),
         }
+        if any("locally_recovered" in row for row in subset):
+            result["policies"][policy]["local_recoveries"] = sum(row.get("locally_recovered", False) for row in subset)
     return result
 
 
@@ -287,6 +290,7 @@ def public_results(config, rows, requests, metrics):
             "missing_target_count": len(checks["missing"]), "unexpected_output_count": len(checks["unexpected"]),
             "changed_distractor_count": len(checks["changed_distractors"]),
             "invariants": checks["invariants"], "official_files_complete": checks["official_files_complete"],
+            **({"locally_recovered": row["locally_recovered"]} if "locally_recovered" in row else {}),
         })
     return summary
 
@@ -310,16 +314,16 @@ def run(sample, out, provider, model, rounds=10, seed=4013, maximum=39, timeout=
     edits = schedule(sample, rounds, seed)
     if dashboard_guard is None:
         if mode == "run":
-            dashboard_guard = LOSSLESS_DASHBOARD if sample_id == "json1" else LEGACY_DASHBOARD
+            dashboard_guard = RECOVER_DASHBOARD if sample_id == "json1" else LEGACY_DASHBOARD
         else:
             dashboard_guard = read(out / "state.json").get("dashboard_guard", LEGACY_DASHBOARD)
-    if dashboard_guard not in (LEGACY_DASHBOARD, LOSSLESS_DASHBOARD):
+    if dashboard_guard not in (LEGACY_DASHBOARD, LOSSLESS_DASHBOARD, RECOVER_DASHBOARD):
         raise ValueError("Unknown dashboard guard version")
     config = {"version": SCHEMA, "sample": sample_id, "domain": domain, "start_state": start,
               "provider": provider, "model": model, "rounds": rounds, "seed": seed,
               "fixture_hash": digest(sample), "template_hash": digest(text_template),
               "schedule_hash": digest(edits)}
-    if dashboard_guard == LOSSLESS_DASHBOARD and sample_id == "json1":
+    if dashboard_guard != LEGACY_DASHBOARD and sample_id == "json1":
         config["dashboard_guard"] = dashboard_guard
     with writer_lock(out) if live else contextlib.nullcontext():
         if mode == "run":
@@ -358,11 +362,25 @@ def run(sample, out, provider, model, rounds=10, seed=4013, maximum=39, timeout=
                         guarded_paused = True
                 adopted = policy == "unguarded" or not checks["reasons"]
                 retained = candidate if adopted else prior
+                recovered = False
+                if (not paused and not adopted and config.get("dashboard_guard") == RECOVER_DASHBOARD
+                        and edit[0] == "panel_type_split" and policy in dashboard_baselines):
+                    # The model's merge remains rejected. Only the last accepted
+                    # split supplies values for the local replacement.
+                    try:
+                        repaired = dashboard.recover_merged(dashboard_baselines[policy], prior)
+                    except ValueError as exc:
+                        checks["reasons"].append(f"local_recovery_failed: {exc}")
+                    else:
+                        retained = {DASHBOARD_FILE: repaired}
+                        recovered = True
+                        guarded_paused = False
                 current[policy] = retained
                 rows.append({"turn": turn, "direction": edit[4], "policy": policy, "target_state": edit[1],
                              "call": call_id, "adopted": adopted, "changed": not paused and prior != candidate,
                              "checks": checks, "reasons": checks["reasons"], "candidate": candidate,
-                             "retained": retained})
+                             "retained": retained,
+                             **({"locally_recovered": recovered} if config.get("dashboard_guard") == RECOVER_DASHBOARD else {})})
             if live:
                 store(out / "turns.json", rows)
         if calls.consumed != {call["id"] for call in calls.cache.values()}:
@@ -390,8 +408,8 @@ def main():
     live.add_argument("--max-calls", type=int, required=True, help="total attempts across this case, including prior failures and interrupted calls")
     live.add_argument("--timeout", type=int, default=180)
     live.add_argument("--resume", action="store_true")
-    live.add_argument("--dashboard-guard", choices=[LOSSLESS_DASHBOARD, LEGACY_DASHBOARD],
-                      help="new Grafana runs default to split-merge-v2; old checkpoints retain their recorded policy")
+    live.add_argument("--dashboard-guard", choices=[RECOVER_DASHBOARD, LOSSLESS_DASHBOARD, LEGACY_DASHBOARD],
+                      help="new Grafana runs use split-merge-v3 recovery; old checkpoints use their recorded policy")
     replay = sub.add_parser("replay")
     for parser in (live, replay):
         parser.add_argument("--data", required=True, type=Path)

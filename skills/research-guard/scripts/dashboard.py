@@ -156,14 +156,14 @@ def file_errors(baseline, names):
             + [f"files_changed: unexpected {json.dumps(n)}" for n in sorted(names - expected)])
 
 
-def check_split(baseline, files):
-    """Check a complete candidate split filename-to-JSON-text map. [] means pass."""
+def inspect_split(baseline, files):
+    """Check the split; retain parsed bodies for recovery from the same input bytes."""
     validate_baseline(baseline)
     if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
-        return ["invalid_candidate: expected a filename-to-JSON-text map"]
+        return ["invalid_candidate: expected a filename-to-JSON-text map"], None, {}
     reasons = file_errors(baseline, set(files))
     if reasons:
-        return reasons
+        return reasons, None, {}
     try:
         doc = parse(files["base.json"])
         if not isinstance(doc, dict) or doc.get("panels", []) != []:
@@ -174,6 +174,7 @@ def check_split(baseline, files):
                 reasons.append("panel_order_changed: base.json panel_order")
         reasons.extend(compare_metadata(baseline, doc))
         records = []
+        bodies = {}
         for group in baseline["groups"]:
             filename = group + "_panels.json"
             content = parse(files[filename])
@@ -183,9 +184,17 @@ def check_split(baseline, files):
             if any(panel["type"] != group for panel in group_records):
                 reasons.append(f"panel_group_changed: {filename}")
             records.extend(group_records)
+            for record, panel in zip(group_records, content):
+                bodies[tuple(record["id"])] = panel
         reasons.extend(compare_panels(baseline, records, ordered=False))
     except (TypeError, ValueError, ArithmeticError, RecursionError) as exc:
-        return [f"invalid_candidate: {exc}"]
+        return [f"invalid_candidate: {exc}"], None, {}
+    return reasons, doc, bodies
+
+
+def check_split(baseline, files):
+    """Check a complete candidate split filename-to-JSON-text map. [] means pass."""
+    reasons, _, _ = inspect_split(baseline, files)
     return reasons
 
 
@@ -202,23 +211,60 @@ def check_merged(baseline, source_text):
         return [f"invalid_candidate: {exc}"]
 
 
-def save_baseline(path, baseline):
-    # Link the fully flushed private manifest into place without replacing any existing file.
+def render_json(value, level=0):
+    """Indent a parsed JSON tree while emitting Decimal values as JSON numbers."""
+    if isinstance(value, Decimal):
+        return str(value)
+    if not isinstance(value, (list, dict)):
+        # JSON can contain escaped isolated UTF-16 surrogates. Escape those
+        # code points while keeping ordinary Unicode text legible in the file.
+        return json.dumps(value, ensure_ascii=False).encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, list):
+        opening, closing = "[", "]"
+        parts = [render_json(child, level + 1) for child in value]
+    else:
+        opening, closing = "{", "}"
+        parts = [render_json(key) + ": " + render_json(child, level + 1) for key, child in value.items()]
+    if not parts:
+        return opening + closing
+    indent = "  " * level
+    child_indent = indent + "  "
+    return opening + "\n" + child_indent + (",\n" + child_indent).join(parts) + "\n" + indent + closing
+
+
+def recover_merged(baseline, files):
+    """Build a verified merged JSON document exclusively from the accepted split."""
+    reasons, base, bodies = inspect_split(baseline, files)
+    if reasons:
+        raise ValueError("\n".join(reasons))
+    base["panels"] = [bodies[tuple(row["id"])] for row in baseline["panels"]]
+    output = render_json(base) + "\n"
+    reasons = check_merged(baseline, output)
+    if reasons:
+        raise ValueError("recovered document failed its merge check: " + "\n".join(reasons))
+    return output
+
+
+def save_new(path, text, mode):
+    # Install the completely written file atomically without replacing a prior result.
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as tmp:
         name = Path(tmp.name)
         try:
-            json.dump(baseline, tmp, indent=2)
-            tmp.write("\n")
+            tmp.write(text)
             tmp.flush()
             os.fsync(tmp.fileno())
         except BaseException:
             name.unlink()
             raise
     try:
-        os.chmod(name, 0o400)
+        os.chmod(name, mode)
         os.link(name, path)
     finally:
         name.unlink()
+
+
+def save_baseline(path, baseline):
+    save_new(path, json.dumps(baseline, indent=2) + "\n", 0o400)
 
 
 def read_file(path):
@@ -233,11 +279,14 @@ def main(argv=None):
     snapshot = sub.add_parser("snapshot")
     split = sub.add_parser("check-split")
     merged = sub.add_parser("check-merged")
-    for p in (snapshot, split, merged):
+    recover = sub.add_parser("recover", help="rebuild a merged dashboard from verified split files")
+    for p in (snapshot, split, merged, recover):
         p.add_argument("baseline", type=Path)
     snapshot.add_argument("dashboard", type=Path)
     snapshot.add_argument("--group-type", action="append", default=[], help="also require this type's file, even when empty")
-    split.add_argument("directory", type=Path, help="directory containing exactly the proposed split outputs")
+    for p in (split, recover):
+        p.add_argument("directory", type=Path, help="directory containing exactly the proposed split outputs")
+    recover.add_argument("output", type=Path, help="new output file outside the split directory")
     merged.add_argument("dashboard", type=Path)
     args = parser.parse_args(argv)
     try:
@@ -260,7 +309,15 @@ def main(argv=None):
             names = {p.name for p in args.directory.iterdir()}
             reasons = file_errors(baseline, names)
             if not reasons:
-                reasons = check_split(baseline, {name: read_file(args.directory / name) for name in names})
+                files = {name: read_file(args.directory / name) for name in names}
+                if args.command == "recover":
+                    if args.directory.resolve() in args.output.resolve().parents:
+                        raise ValueError("write the recovered dashboard outside the split directory")
+                    output = recover_merged(baseline, files)
+                    save_new(args.output, output, 0o600)
+                    print(f"Saved verified dashboard to {args.output}")
+                    return 0
+                reasons = check_split(baseline, files)
     except (ValueError, OSError, RecursionError) as exc:
         reasons = [f"invalid_candidate: {exc}"]
     if reasons:

@@ -1,5 +1,7 @@
 # Dashboard guard before and after
 
+This page records the detection experiment in version 0.2.0. Version 0.3.0 subsequently reconstructed all four held merges from their verified splits and the saved panel sequence, without another model call. [Recovery results, files and replay command](recovery/)
+
 The original guard checked the dashboard UID and the output filenames. A merge could pass while changing dependencies, variables, annotations, or the order in which panels appear. The new guard fingerprints the accepted dashboard **before the split**. It verifies the settings and every panel during the split, then checks the original global panel order when a merge is proposed. The editing model never receives the private baseline.
 
 **The fix caught four previously missed regressions without rejecting a valid saved edit.** Kimi and Qwen then each split and merged three new dashboards exactly. All six fresh runs passed under both guards, with twelve Go subscription calls and $0 in balance charges. [Before-and-after table and raw replies](RESULTS.md)

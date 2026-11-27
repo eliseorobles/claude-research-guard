@@ -9,19 +9,21 @@ jobs:
       matrix:
         python: ['3.9', '3.13']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
       - run: python -m unittest discover -s benchmark -p 'test_*.py' -v
       - run: python benchmark/controls.py --verify benchmark/results/controls.json
       - run: python benchmark/report.py --check
+      - run: python dashboard-study/recovery/experiment.py --verify
+      - run: python -m unittest discover -s dashboard-study/recovery -p 'test_*.py' -v
   released-chess-case:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
       - run: python -m pip install -r official-benchmark/requirements.txt
@@ -33,8 +35,8 @@ jobs:
   fixed-pilot:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
       - run: python -m pip install -r released-study/requirements-scoring.txt
@@ -58,3 +60,4 @@ jobs:
           done
           python released-study/report.py --check
           python dashboard-study/replay.py --data "$RUNNER_TEMP/delegate52.jsonl" --verify dashboard-study/results/saved.json
+          python dashboard-study/recovery/experiment.py --verify --data "$RUNNER_TEMP/delegate52.jsonl"

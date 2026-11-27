@@ -4,6 +4,8 @@ import copy
 import json
 import os
 from pathlib import Path
+from decimal import Decimal
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -114,6 +116,89 @@ class DashboardTest(unittest.TestCase):
         snapshot = dashboard.make_baseline('{"panels":[],"x":0.1234567890123456789012345}')
         self.assertIn("metadata_changed", reason_codes(dashboard.check_merged(snapshot, '{"panels":[],"x":0.1234567890123456789012346}')))
         self.assertNotIn("read(7)", json.dumps(self.snapshot))
+
+    def test_recover_orders_accepted_bodies_and_drops_only_split_bookkeeping(self):
+        base = json.loads(self.files["base.json"])
+        base["panel_order"] = [2, 7, 1]
+        self.files["base.json"] = json.dumps(base)
+        # The split has different within-type ordering and uses both group shapes.
+        recovered_text = dashboard.recover_merged(self.snapshot, self.files)
+        recovered = json.loads(recovered_text)
+        self.assertEqual(recovered, self.original)
+        self.assertEqual([p["id"] for p in recovered["panels"]], [2, 7, 1])
+        self.assertEqual(recovered["panels"][1]["targets"], [{"refId": "A", "expr": "read(7)"}])
+        self.assertNotIn("panel_order", recovered)
+        self.assertEqual(dashboard.check_merged(self.snapshot, recovered_text), [])
+        # An actual metadata field named panel_order must survive recovery.
+        original = {**self.original, "panel_order": ["user-defined metadata"]}
+        base["panel_order"] = original["panel_order"]
+        self.files["base.json"] = json.dumps(base)
+        baseline = dashboard.make_baseline(json.dumps(original), group_types=["table"])
+        self.assertEqual(json.loads(dashboard.recover_merged(baseline, self.files)), original)
+
+    def test_recovery_preserves_precise_numbers_json_types_and_unicode(self):
+        numeric = "123456789012345678901234567890.12345678901234567890123456789"
+        threshold = "1.000000000000000000000000000000000001E-95"
+        raw_panel = '{"id":9007199254740993,"type":"stat","title":"流量","value":' + numeric + '}'
+        metadata = '{"ok":false,"string":"42","null":null,"threshold":' + threshold + '}'
+        source = '{"labels":' + metadata + ',"panels":[' + raw_panel + ']}'
+        baseline = dashboard.make_baseline(source)
+        split = {"base.json": '{"labels":' + metadata + '}', "stat_panels.json": '[' + raw_panel + ']'}
+        rendered = dashboard.recover_merged(baseline, split)
+        decoded = json.loads(rendered, parse_float=Decimal)
+        self.assertEqual(decoded["labels"]["threshold"], Decimal(threshold))
+        self.assertIs(decoded["labels"]["ok"], False)
+        self.assertEqual(decoded["labels"]["string"], "42")
+        self.assertIsNone(decoded["labels"]["null"])
+        self.assertEqual(decoded["panels"][0]["id"], 9007199254740993)
+        self.assertEqual(decoded["panels"][0]["value"], Decimal(numeric))
+        self.assertIn("流量", rendered)
+        self.assertIn('\n  "labels"', rendered)
+        self.assertEqual(dashboard.check_merged(baseline, rendered), [])
+        escaped = r'{"label":"\ud800","panels":[]}'
+        surrogate_baseline = dashboard.make_baseline(escaped)
+        text = dashboard.recover_merged(surrogate_baseline, {"base.json": escaped})
+        self.assertEqual(json.loads(text.encode("utf-8")), json.loads(escaped))
+
+    def test_recovery_refuses_splits_and_revalidates_the_merged_result(self):
+        missing = dict(self.files)
+        del missing["table_panels.json"]
+        duplicates = json.dumps([self.original["panels"][0], self.original["panels"][0]])
+        cases = (missing, {**self.files, "extra": "{}"}, {**self.files, "base.json": "{}"},
+                 {**self.files, "stat_panels.json": duplicates}, {**self.files, "stat_panels.json": "["})
+        for files in cases:
+            with self.subTest(files=tuple(files)), self.assertRaises(ValueError):
+                dashboard.recover_merged(self.snapshot, files)
+        with patch.object(dashboard, "render_json", return_value='{"panels":[]}'):
+            with self.assertRaisesRegex(ValueError, "failed its merge check"):
+                dashboard.recover_merged(self.snapshot, self.files)
+
+    def test_cli_recover_only_publishes_valid_new_files(self):
+        def recover(path):
+            return subprocess.run([sys.executable, str(SCRIPTS / "dashboard.py"), "recover", str(baseline),
+                                   str(parts), str(path)], capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            baseline = folder / "baseline.json"
+            # No original dashboard file is present in this workspace.
+            dashboard.save_baseline(baseline, self.snapshot)
+            parts = folder / "split"
+            parts.mkdir()
+            for name, value in self.files.items():
+                (parts / name).write_text(value)
+            output = folder / "recovered.json"
+            self.assertEqual(recover(output).returncode, 0)
+            self.assertEqual(json.loads(output.read_bytes()), self.original)
+            output.write_text("keep the existing file")
+            self.assertEqual(recover(output).returncode, 1)
+            self.assertEqual(output.read_text(), "keep the existing file")
+            self.assertEqual(recover(parts / "merged.json").returncode, 1)
+            self.assertFalse((parts / "merged.json").exists())
+            (parts / "stat_panels.json").write_text("[]")
+            fresh = folder / "invalid.json"
+            before = set(folder.iterdir())
+            self.assertEqual(recover(fresh).returncode, 1)
+            self.assertEqual(set(folder.iterdir()), before)
 
     def test_snapshot_exclusive_private_and_fail_closed_cli(self):
         def cli(*args):

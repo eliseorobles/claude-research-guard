@@ -1,0 +1,31 @@
+{
+  "scorer_upstream_commit": "b896b804fdd29032f04aacc519c5cfa66e34226d",
+  "dataset_sha256": "5618f5ab6394e1d2befde3bc8dd50e247bbc872472999eafd9f075c734b488d4",
+  "scores": [
+    {
+      "lane": "agy",
+      "before": 0.979678362573,
+      "after": 1.0
+    },
+    {
+      "lane": "kimi",
+      "before": 0.854368857316,
+      "after": 1.0
+    },
+    {
+      "lane": "luna",
+      "before": 0.700385712378,
+      "after": 1.0
+    },
+    {
+      "lane": "opus",
+      "before": 1.0,
+      "after": 1.0
+    },
+    {
+      "lane": "qwen",
+      "before": 0.881350287617,
+      "after": 1.0
+    }
+  ]
+}

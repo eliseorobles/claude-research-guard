@@ -251,9 +251,11 @@ def archive(data, folder, upstream=None):
         if row["direction"] != "backward":
             continue
         outcome = {key: row[key] for key in ("turn", "policy", "call", "adopted")}
+        if "locally_recovered" in row:
+            outcome["locally_recovered"] = row["locally_recovered"]
         for field in ("candidate", "retained"):
             if config.get("dashboard_guard") and row["policy"] == "guarded" and not row["adopted"]:
-                if field == "retained" or row["call"] is None:
+                if (field == "retained" and not row.get("locally_recovered")) or row["call"] is None:
                     outcome[field] = {"status": "not_delivered", "reason": "Dashboard guard held the edit"}
                     continue
             context = row[field]

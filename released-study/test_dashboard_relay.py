@@ -40,9 +40,9 @@ def mock_editor(bad_split=False):
 
 
 class DashboardRelayTests(unittest.TestCase):
-    def test_default_holds_reordered_merge_and_legacy_replay_stays_reproducible(self):
+    def test_default_recovers_rejected_merge_and_replays_older_policies(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for mode in (None, relay.LEGACY_DASHBOARD):
+            for mode in (None, relay.LOSSLESS_DASHBOARD, relay.LEGACY_DASHBOARD):
                 out = Path(tmp) / (mode or "default")
                 metrics = relay.run(sample(), out, "test", "test", rounds=1, editor=mock_editor(),
                                     dashboard_guard=mode)
@@ -51,6 +51,12 @@ class DashboardRelayTests(unittest.TestCase):
                 self.assertEqual(row["adopted"], mode == relay.LEGACY_DASHBOARD)
                 if mode is None:
                     self.assertIn("panel_order_changed", row["reasons"])
+                    self.assertTrue(row["locally_recovered"])
+                    self.assertNotEqual(json.loads(row["candidate"][FILENAME]), SOURCE)
+                    self.assertEqual(json.loads(row["retained"][FILENAME]), SOURCE)
+                    self.assertEqual(metrics["request_attempts"], 2)
+                    self.assertEqual(metrics["policies"]["guarded"]["local_recoveries"], 1)
+                if mode == relay.LOSSLESS_DASHBOARD:
                     self.assertEqual(set(row["retained"]), set(SPLIT_FILES))
                 self.assertEqual(relay.run(sample(), out, "test", "test", rounds=1, mode="replay"), metrics)
 
@@ -62,5 +68,6 @@ class DashboardRelayTests(unittest.TestCase):
             rows = [r for r in relay.read(out / "turns.json") if r["policy"] == "guarded"]
             self.assertEqual([r["adopted"] for r in rows], [False, False])
             self.assertIsNone(rows[1]["call"])
+            self.assertFalse(rows[1]["locally_recovered"])
             self.assertEqual(rows[1]["reasons"], ["awaiting_dashboard_correction"])
             self.assertEqual(json.loads(rows[1]["retained"][FILENAME]), SOURCE)

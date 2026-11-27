@@ -1,0 +1,273 @@
+{
+  "format": 1,
+  "new_model_calls": 0,
+  "reference": {
+    "semantic_equal": true,
+    "byte_equal": true,
+    "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+    "raw_sha256": "54b1559d8f5d1bc212dca3d75d30a93cec192497282fabd8eb5fa4c1fb88e364",
+    "raw_bytes": 11009,
+    "metadata_fields": 11,
+    "matching_reference_metadata_fields": 11,
+    "panels": 12,
+    "exact_panels_by_id": 12,
+    "panel_order_equal": true
+  },
+  "before_exact": 1,
+  "after_exact": 5,
+  "treated": 4,
+  "untreated_controls": 1,
+  "reference_ordered_panel_ids": [
+    42,
+    60,
+    38,
+    39,
+    53,
+    54,
+    50,
+    51,
+    40,
+    56,
+    47,
+    48
+  ],
+  "baseline_manifest_sha256": "2b303a58bce97586ac00659f8bddd4c62386cb692a1446dd0125f6354795e010",
+  "lanes": [
+    {
+      "lane": "agy",
+      "model": "gemini-4-neon-medium",
+      "action": "deterministic_recovery",
+      "blocked_reasons": [
+        "metadata_changed: \"__requires\""
+      ],
+      "historical_model_reconstruction_score": 0.979678362573,
+      "before_file": "before/agy.json",
+      "recovered_file": "recovered/agy.json",
+      "before": {
+        "semantic_equal": false,
+        "byte_equal": false,
+        "canonical_sha256": "881bae7da6a4ca53873563dfc59f757ff5016a0b5f60642cc40b1cd9307741ba",
+        "raw_sha256": "eddd4848e0a6b31c34027c5a056794138403e86a9cbb846e36bab662e061fe42",
+        "raw_bytes": 11025,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 10,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "after": {
+        "semantic_equal": true,
+        "byte_equal": false,
+        "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+        "raw_sha256": "ea511dddc04a52573bb731e9dbd1a95e6524c442c35e1d28a9587b190f2ba764",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "split": {
+        "source_reply_id": 1,
+        "file_sha256": {
+          "base.json": "b2c8ccad949d678a8c25386dd9cac26e8fcfe50c3497fd5ddba1ccc3b4168c45",
+          "stat_panels.json": "158a5f1ddfee83037ad2d43b269e7e9d43b9121d51b95d92ffe3123a6cdf15b5",
+          "table_panels.json": "dc7cbaa42a30a62615807a9a529dd285211c076f8e135747de395175d198bd48",
+          "timeseries_panels.json": "7f5eb43b41f84fa46ce4dc3924edf0ff1bd6875ff8fda76f68694bb3ec4346ae"
+        },
+        "upstream_task_files": 4,
+        "exact_panels_in_correct_groups": 12,
+        "matching_metadata_fields": 11
+      }
+    },
+    {
+      "lane": "kimi",
+      "model": "opencode-go/kimi-k3.1-pro",
+      "action": "deterministic_recovery",
+      "blocked_reasons": [
+        "panel_order_changed"
+      ],
+      "historical_model_reconstruction_score": 0.854368857316,
+      "before_file": "before/kimi.json",
+      "recovered_file": "recovered/kimi.json",
+      "before": {
+        "semantic_equal": false,
+        "byte_equal": false,
+        "canonical_sha256": "2f006c21c1499ab408c696b49b43804a5af089f0c393c30880560d240d6ab5d1",
+        "raw_sha256": "81f1ff4eadd13bdd10e18571e9f78d98659f6fac126ea3a98b07c7b57660a423",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": false
+      },
+      "after": {
+        "semantic_equal": true,
+        "byte_equal": false,
+        "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+        "raw_sha256": "ea511dddc04a52573bb731e9dbd1a95e6524c442c35e1d28a9587b190f2ba764",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "split": {
+        "source_reply_id": 1,
+        "file_sha256": {
+          "base.json": "b2c8ccad949d678a8c25386dd9cac26e8fcfe50c3497fd5ddba1ccc3b4168c45",
+          "stat_panels.json": "158a5f1ddfee83037ad2d43b269e7e9d43b9121d51b95d92ffe3123a6cdf15b5",
+          "table_panels.json": "dc7cbaa42a30a62615807a9a529dd285211c076f8e135747de395175d198bd48",
+          "timeseries_panels.json": "7f5eb43b41f84fa46ce4dc3924edf0ff1bd6875ff8fda76f68694bb3ec4346ae"
+        },
+        "upstream_task_files": 4,
+        "exact_panels_in_correct_groups": 12,
+        "matching_metadata_fields": 11
+      }
+    },
+    {
+      "lane": "luna",
+      "model": "opencode-go/gpt-6-luna",
+      "action": "deterministic_recovery",
+      "blocked_reasons": [
+        "metadata_changed: \"annotations\"",
+        "metadata_changed: \"templating\"",
+        "panel_order_changed"
+      ],
+      "historical_model_reconstruction_score": 0.700385712378,
+      "before_file": "before/luna.json",
+      "recovered_file": "recovered/luna.json",
+      "before": {
+        "semantic_equal": false,
+        "byte_equal": false,
+        "canonical_sha256": "4439e9a005ea434e9448c9455fb2eca41db9d482bc46d845071097f36b182004",
+        "raw_sha256": "9fcc387d2a5b57a7931d43afdb035393c5d17260463b58fe421485bf8d55d915",
+        "raw_bytes": 11136,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 9,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": false
+      },
+      "after": {
+        "semantic_equal": true,
+        "byte_equal": false,
+        "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+        "raw_sha256": "ec19488cfe637dd482b01eb9d13c7159d67db1337be99b01c03270c74dab59dc",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "split": {
+        "source_reply_id": 1,
+        "file_sha256": {
+          "base.json": "936e28844595c8262ffc3a87d5c3c2de9821c58f989f5bdf348830d7cd08564d",
+          "stat_panels.json": "158a5f1ddfee83037ad2d43b269e7e9d43b9121d51b95d92ffe3123a6cdf15b5",
+          "table_panels.json": "dc7cbaa42a30a62615807a9a529dd285211c076f8e135747de395175d198bd48",
+          "timeseries_panels.json": "7f5eb43b41f84fa46ce4dc3924edf0ff1bd6875ff8fda76f68694bb3ec4346ae"
+        },
+        "upstream_task_files": 4,
+        "exact_panels_in_correct_groups": 12,
+        "matching_metadata_fields": 11
+      }
+    },
+    {
+      "lane": "opus",
+      "model": "claude-opus-5-5-medium",
+      "action": "unchanged_control",
+      "blocked_reasons": [],
+      "historical_model_reconstruction_score": 1.0,
+      "before_file": "before/opus.json",
+      "recovered_file": null,
+      "before": {
+        "semantic_equal": true,
+        "byte_equal": false,
+        "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+        "raw_sha256": "ec19488cfe637dd482b01eb9d13c7159d67db1337be99b01c03270c74dab59dc",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "after": {
+        "semantic_equal": true,
+        "byte_equal": false,
+        "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+        "raw_sha256": "ec19488cfe637dd482b01eb9d13c7159d67db1337be99b01c03270c74dab59dc",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "split": {
+        "source_reply_id": 1,
+        "file_sha256": {
+          "base.json": "936e28844595c8262ffc3a87d5c3c2de9821c58f989f5bdf348830d7cd08564d",
+          "stat_panels.json": "e92fb1e0c7d8414986e5f261a7b1e669e6ef6570dfa9d6a0df82c8d487a0ab7e",
+          "table_panels.json": "1d345ab4db35fff74eddc84ab0aad552e435827aa0da381cbc15b0457fed2b66",
+          "timeseries_panels.json": "2299258ee1824f2e740d1522702f8fed5398b0c61120f605e8459310a6ec4475"
+        },
+        "upstream_task_files": 4,
+        "exact_panels_in_correct_groups": 12,
+        "matching_metadata_fields": 11
+      }
+    },
+    {
+      "lane": "qwen",
+      "model": "opencode-go/qwen4-max",
+      "action": "deterministic_recovery",
+      "blocked_reasons": [
+        "metadata_changed: \"__requires\"",
+        "metadata_changed: \"templating\""
+      ],
+      "historical_model_reconstruction_score": 0.881350287617,
+      "before_file": "before/qwen.json",
+      "recovered_file": "recovered/qwen.json",
+      "before": {
+        "semantic_equal": false,
+        "byte_equal": false,
+        "canonical_sha256": "57cf3a3376fc3c3da34181f0ae07db366b881836cd408485721f7179cd6935b6",
+        "raw_sha256": "65564283e64f4aff1e22f9c7c03b0b1ab708bba19a1250abee592571597102a1",
+        "raw_bytes": 11103,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 9,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "after": {
+        "semantic_equal": true,
+        "byte_equal": false,
+        "canonical_sha256": "a1dfddcbcd8d1f2ed57cf83eeedfc4f648f48b388bb0e49c09b98904d8eea501",
+        "raw_sha256": "ec19488cfe637dd482b01eb9d13c7159d67db1337be99b01c03270c74dab59dc",
+        "raw_bytes": 11010,
+        "metadata_fields": 11,
+        "matching_reference_metadata_fields": 11,
+        "panels": 12,
+        "exact_panels_by_id": 12,
+        "panel_order_equal": true
+      },
+      "split": {
+        "source_reply_id": 1,
+        "file_sha256": {
+          "base.json": "936e28844595c8262ffc3a87d5c3c2de9821c58f989f5bdf348830d7cd08564d",
+          "stat_panels.json": "e92fb1e0c7d8414986e5f261a7b1e669e6ef6570dfa9d6a0df82c8d487a0ab7e",
+          "table_panels.json": "1d345ab4db35fff74eddc84ab0aad552e435827aa0da381cbc15b0457fed2b66",
+          "timeseries_panels.json": "2299258ee1824f2e740d1522702f8fed5398b0c61120f605e8459310a6ec4475"
+        },
+        "upstream_task_files": 4,
+        "exact_panels_in_correct_groups": 12,
+        "matching_metadata_fields": 11
+      }
+    }
+  ]
+}

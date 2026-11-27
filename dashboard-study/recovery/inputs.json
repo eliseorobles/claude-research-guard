@@ -1,0 +1,102 @@
+{
+  "evidence_commit": "59a121bf97b5ac1226649f156685bc90031c882b",
+  "dataset_revision": "9d325644687cc69533f8070e4decfc9cbf057b12",
+  "dataset_sha256": "5618f5ab6394e1d2befde3bc8dd50e247bbc872472999eafd9f075c734b488d4",
+  "reference_sha256": "54b1559d8f5d1bc212dca3d75d30a93cec192497282fabd8eb5fa4c1fb88e364",
+  "sample": "json1",
+  "filename": "grafana_k8s_api_server.json",
+  "lanes": {
+    "agy": {
+      "archive": "released-study/results/agy/json1.json",
+      "archive_sha256": "9eb15539bc901bcc8a4de0c6567dd9aaf6463aa00e68ff85105f66d9ff08de7a",
+      "turns": [
+        {
+          "turn": 1,
+          "id": 1,
+          "prompt_sha256": "e3fd649ab856450d162d51bac328c6d29b6f31465e4de198bcaac90eec2eea5b",
+          "response_sha256": "a01f7d688d92a8527fda6b2b428906a5870e70d0e50ec7a8f6315a8c4d4299cf"
+        },
+        {
+          "turn": 2,
+          "id": 2,
+          "prompt_sha256": "6a15e44ba7fd25818e33dbdcacaa109b9a228ee8aadf7643f578d66e33b13c26",
+          "response_sha256": "9420d4172d6111e0d60bf50e8c042cd99fed8610e3908348c226173f6a3cdbeb"
+        }
+      ]
+    },
+    "kimi": {
+      "archive": "released-study/results/kimi/json1.json",
+      "archive_sha256": "590536c5b36fbb3eebde4d273877431cae57f576aa227e6727d6476f02cd3c0b",
+      "turns": [
+        {
+          "turn": 1,
+          "id": 1,
+          "prompt_sha256": "e3fd649ab856450d162d51bac328c6d29b6f31465e4de198bcaac90eec2eea5b",
+          "response_sha256": "978cca002fe5b81b14760ac113f35428bc18c61a216926420aeae2782df5a4b8"
+        },
+        {
+          "turn": 2,
+          "id": 2,
+          "prompt_sha256": "6a15e44ba7fd25818e33dbdcacaa109b9a228ee8aadf7643f578d66e33b13c26",
+          "response_sha256": "b109b53ecc3cbc66c703026294c03e849dd847e8ffb0e76a39dacd532525dbdd"
+        }
+      ]
+    },
+    "luna": {
+      "archive": "released-study/results/luna/json1.json",
+      "archive_sha256": "a614faa905091ffa30bbecb77224a349378c264b9de4befb52ea8a8297c9a4bb",
+      "turns": [
+        {
+          "turn": 1,
+          "id": 1,
+          "prompt_sha256": "e3fd649ab856450d162d51bac328c6d29b6f31465e4de198bcaac90eec2eea5b",
+          "response_sha256": "d36274318d860b37ab76c1328131582f86551bae886416764f8b26bb71e93a57"
+        },
+        {
+          "turn": 2,
+          "id": 2,
+          "prompt_sha256": "3e83dd68ac1fa62a60f8d2c943f6dfb77bba296f212ac1aacf52d32e64de2bea",
+          "response_sha256": "6b996305f44dbb71829a7d79586660581b3de58699c7582f2826ce74337fd1ae"
+        }
+      ]
+    },
+    "opus": {
+      "archive": "released-study/results/opus/json1.json",
+      "archive_sha256": "5588df867242566b99002785b64b43a91bc98aa3d7fe319474b3edf42ea0db7a",
+      "turns": [
+        {
+          "turn": 1,
+          "id": 1,
+          "prompt_sha256": "e3fd649ab856450d162d51bac328c6d29b6f31465e4de198bcaac90eec2eea5b",
+          "response_sha256": "ceca858041910d7bc4b1de7914092746fa93a1293d7add17f4ced94a3aecf2cd"
+        },
+        {
+          "turn": 2,
+          "id": 2,
+          "prompt_sha256": "3db954206dd6b76694407f689783e345f3c61e1e2e815efa23841ad9d8f8a094",
+          "response_sha256": "a6d740304d0f1235656a872fd005642856ee5c15751e23d2d6b9c6d10a1a5779"
+        }
+      ]
+    },
+    "qwen": {
+      "archive": "released-study/results/qwen/json1.json",
+      "archive_sha256": "1624383682c0ed05d4ecc01d3f7a4f009be5fd531a43946621fec2dc3ed7cee6",
+      "turns": [
+        {
+          "turn": 1,
+          "id": 1,
+          "prompt_sha256": "e3fd649ab856450d162d51bac328c6d29b6f31465e4de198bcaac90eec2eea5b",
+          "response_sha256": "f536b77f7b8a8a0de06572d05b5a60bb50fceb6b78db82a4a92d4f8e2411bd84"
+        },
+        {
+          "turn": 2,
+          "id": 2,
+          "prompt_sha256": "3db954206dd6b76694407f689783e345f3c61e1e2e815efa23841ad9d8f8a094",
+          "response_sha256": "a3492ce30de09b4346c22f1c26f48a5cb8cd5b92bf1dc8a17aca22a70d83d834"
+        }
+      ]
+    }
+  },
+  "baseline_sha256": "7f6a24c5742669a9b3c71d65b15e3293c31a028c499fd163836961326e4e3e20",
+  "scorer_revision": "b896b804fdd29032f04aacc519c5cfa66e34226d"
+}
