@@ -2,6 +2,8 @@
 
 The original guard checked the dashboard UID and the output filenames. A merge could pass while changing dependencies, variables, annotations, or the order in which panels appear. The new guard fingerprints the accepted dashboard **before the split**. It verifies the settings and every panel during the split, then checks the original global panel order when a merge is proposed. The editing model never receives the private baseline.
 
+**The fix caught four previously missed regressions without rejecting a valid saved edit.** Kimi and Qwen then each split and merged three new dashboards exactly. All six fresh runs passed under both guards, with twelve Go subscription calls and $0 in balance charges. [Before-and-after table and raw replies](RESULTS.md)
+
 ## Saved DELEGATE-52 replies
 
 We replayed the same ten proposals from the earlier Grafana case, with an independent semantic comparison against the accepted dashboard. No models were called for this part. Both guards saw the same five valid splits, so the same five inverse proposals remained reachable. [Inputs, scores and model replies](../released-study/results/) · [Machine-readable before and after](results/saved.json)
@@ -15,6 +17,12 @@ We replayed the same ten proposals from the earlier Grafana case, with an indepe
 | Cases held at a valid split | 0 | 4 |
 
 Gemini changed dashboard dependencies. Kimi changed only panel order. Qwen changed dependencies and templating. GPT-6 Luna changed annotations, templating and panel order. The new guard caught all four and accepted the exact Opus dashboard despite formatting differences. A held merge requires a corrected proposal. Holding it prevents delivery of a damaged dashboard and earns no credit for a completed merge.
+
+## Fresh evidence
+
+The three purpose-built fixtures include interleaved panel types and nested options. Both models got every live split and merge right. Their merge instructions gave a recoverable ordering rule, which made the fresh cases easier than the original task. These runs show that the new guard accepted these correct transformations; they provide no estimate of the frequency of model errors. [Frozen protocol](fresh/) · [Six model transcripts](fresh/results/)
+
+We also injected two known faults per fixture offline: one nested setting change and one panel-order change. The original guard caught zero of six. The new guard caught all six, and both guards accepted all three unchanged controls. These deliberately corrupted copies are supplemental checks, separate from the live model outcomes. [Faults, expected outcomes and actual decisions](results/fault-controls.json)
 
 ## Use the guard
 
@@ -35,6 +43,8 @@ With the pinned Microsoft dataset and dependencies from the earlier study instal
 
 ```sh
 python3 dashboard-study/replay.py --data /path/to/delegate52.jsonl --verify dashboard-study/results/saved.json
+python3 dashboard-study/report.py --check
+python3 dashboard-study/fault_controls.py --check
 ```
 
 [Dataset and environment setup](../released-study/#replay-from-a-checkout) · [Regression tests](../tests/test_dashboard.py)

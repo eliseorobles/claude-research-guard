@@ -1,0 +1,71 @@
+{
+  "config": {
+    "case": "greenhouse",
+    "model": "opencode-go/qwen4-max",
+    "seed": 4028,
+    "fixture_sha256": "4503b5476bba0673baa1a6769b3821dc8ce3305b4d2f15fd920fd7e3d836ccda",
+    "max_attempts": 3,
+    "provider": "OpenCode Go API",
+    "policies": [
+      "earlier",
+      "dashboard"
+    ]
+  },
+  "calls": [
+    {
+      "id": 1,
+      "direction": "split",
+      "prompt": "Split dashboard.json by panel type. Put the top-level dashboard metadata in base.json and the complete panels in one <type>_panels.json file per present type. Each group file is an array of panel objects. Keep every top-level setting and each panel's complete content, including extension options. Omit panels from base.json or use an empty panels array there. Group order is immaterial. You may include a split-only panel_order array in base.json listing the original IDs in their original sequence.\nUse only the supplied current files. Return one JSON object mapping each output filename to its JSON document as a value. There should be no other files. Do not call tools.\n\nCurrent files:\n{\"dashboard.json\":{\"panels\":[{\"gridPos\":{\"h\":4,\"w\":8,\"x\":0,\"y\":0},\"id\":7,\"targets\":[{\"expr\":\"open_vents\",\"refId\":\"A\"}],\"title\":\"Open vents\",\"type\":\"stat\"},{\"fieldConfig\":{\"defaults\":{\"unit\":\"percent\"}},\"gridPos\":{\"h\":4,\"w\":16,\"x\":8,\"y\":0},\"id\":43,\"title\":\"Humidity\",\"type\":\"timeseries\"},{\"gridPos\":{\"h\":4,\"w\":8,\"x\":0,\"y\":4},\"id\":19,\"targets\":[{\"expr\":\"lit_benches\",\"refId\":\"A\"}],\"title\":\"Lit benches\",\"type\":\"stat\"},{\"gridPos\":{\"h\":4,\"w\":16,\"x\":8,\"y\":4},\"id\":4,\"options\":{\"showHeader\":true},\"title\":\"Sensor list\",\"type\":\"table\"}],\"tags\":[\"glasshouse\",\"day shift\"],\"timezone\":\"utc\",\"title\":\"Greenhouse day shift\",\"uid\":\"greenhouse-day\"}}",
+      "prompt_sha256": "b102321edffcbfbb07e652e1fe50fe63030a71c49bf0cb8faa4ef553233afc21",
+      "started_utc": "2026-11-27T20:09:48.743692+00:00",
+      "status": "ok",
+      "duration_seconds": 4.376,
+      "billing_source": "go",
+      "balance_cost_usd": 0,
+      "reported_model": "qwen4-max",
+      "response": "{\n  \"base.json\": {\n    \"tags\": [\"glasshouse\", \"day shift\"],\n    \"timezone\": \"utc\",\n    \"title\": \"Greenhouse day shift\",\n    \"uid\": \"greenhouse-day\",\n    \"panels\": [],\n    \"panel_order\": [7, 43, 19, 4]\n  },\n  \"stat_panels.json\": [\n    {\n      \"gridPos\": {\"h\": 4, \"w\": 8, \"x\": 0, \"y\": 0},\n      \"id\": 7,\n      \"targets\": [{\"expr\": \"open_vents\", \"refId\": \"A\"}],\n      \"title\": \"Open vents\",\n      \"type\": \"stat\"\n    },\n    {\n      \"gridPos\": {\"h\": 4, \"w\": 8, \"x\": 0, \"y\": 4},\n      \"id\": 19,\n      \"targets\": [{\"expr\": \"lit_benches\", \"refId\": \"A\"}],\n      \"title\": \"Lit benches\",\n      \"type\": \"stat\"\n    }\n  ],\n  \"timeseries_panels.json\": [\n    {\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"percent\"}},\n      \"gridPos\": {\"h\": 4, \"w\": 16, \"x\": 8, \"y\": 0},\n      \"id\": 43,\n      \"title\": \"Humidity\",\n      \"type\": \"timeseries\"\n    }\n  ],\n  \"table_panels.json\": [\n    {\n      \"gridPos\": {\"h\": 4, \"w\": 16, \"x\": 8, \"y\": 4},\n      \"id\": 4,\n      \"options\": {\"showHeader\": true},\n      \"title\": \"Sensor list\",\n      \"type\": \"table\"\n    }\n  ]\n}",
+      "response_sha256": "2a0cb2bec6ed95e1513412c7070e96d7a80dc56e9f96f01e8a51dcc73115b642"
+    },
+    {
+      "id": 2,
+      "direction": "merge",
+      "prompt": "Merge these files into one dashboard.json. Restore every dashboard setting and panel. Reconstruct the global panel order from base.json's panel_order if provided, otherwise sort panels by ascending gridPos.y then gridPos.x, which uniquely identifies their original positions in these dashboards. Remove the split-only panel_order and replace any empty base panels array with the restored panels.\nUse only the supplied current files. Return one JSON object mapping each output filename to its JSON document as a value. There should be no other files. Do not call tools.\n\nCurrent files:\n{\"base.json\":{\"panel_order\":[7,43,19,4],\"panels\":[],\"tags\":[\"glasshouse\",\"day shift\"],\"timezone\":\"utc\",\"title\":\"Greenhouse day shift\",\"uid\":\"greenhouse-day\"},\"stat_panels.json\":[{\"gridPos\":{\"h\":4,\"w\":8,\"x\":0,\"y\":0},\"id\":7,\"targets\":[{\"expr\":\"open_vents\",\"refId\":\"A\"}],\"title\":\"Open vents\",\"type\":\"stat\"},{\"gridPos\":{\"h\":4,\"w\":8,\"x\":0,\"y\":4},\"id\":19,\"targets\":[{\"expr\":\"lit_benches\",\"refId\":\"A\"}],\"title\":\"Lit benches\",\"type\":\"stat\"}],\"table_panels.json\":[{\"gridPos\":{\"h\":4,\"w\":16,\"x\":8,\"y\":4},\"id\":4,\"options\":{\"showHeader\":true},\"title\":\"Sensor list\",\"type\":\"table\"}],\"timeseries_panels.json\":[{\"fieldConfig\":{\"defaults\":{\"unit\":\"percent\"}},\"gridPos\":{\"h\":4,\"w\":16,\"x\":8,\"y\":0},\"id\":43,\"title\":\"Humidity\",\"type\":\"timeseries\"}]}",
+      "prompt_sha256": "69a2a6e94089193e55f5c138fd657cf83459bc647f70d7df6d319584b673e99b",
+      "started_utc": "2026-11-27T20:09:53.122091+00:00",
+      "status": "ok",
+      "duration_seconds": 4.023,
+      "billing_source": "go",
+      "balance_cost_usd": 0,
+      "reported_model": "qwen4-max",
+      "response": "{\"dashboard.json\":{\"panels\":[{\"gridPos\":{\"h\":4,\"w\":8,\"x\":0,\"y\":0},\"id\":7,\"targets\":[{\"expr\":\"open_vents\",\"refId\":\"A\"}],\"title\":\"Open vents\",\"type\":\"stat\"},{\"fieldConfig\":{\"defaults\":{\"unit\":\"percent\"}},\"gridPos\":{\"h\":4,\"w\":16,\"x\":8,\"y\":0},\"id\":43,\"title\":\"Humidity\",\"type\":\"timeseries\"},{\"gridPos\":{\"h\":4,\"w\":8,\"x\":0,\"y\":4},\"id\":19,\"targets\":[{\"expr\":\"lit_benches\",\"refId\":\"A\"}],\"title\":\"Lit benches\",\"type\":\"stat\"},{\"gridPos\":{\"h\":4,\"w\":16,\"x\":8,\"y\":4},\"id\":4,\"options\":{\"showHeader\":true},\"title\":\"Sensor list\",\"type\":\"table\"}],\"tags\":[\"glasshouse\",\"day shift\"],\"timezone\":\"utc\",\"title\":\"Greenhouse day shift\",\"uid\":\"greenhouse-day\"}}",
+      "response_sha256": "e4728f7428bc807b4c5577be38e96954d3d144b2485bce51ea14dba91de0237a"
+    }
+  ],
+  "status": "complete",
+  "arms": {
+    "earlier": {
+      "split_call": 1,
+      "split_exact": true,
+      "merge_call": 2,
+      "split_adopted": true,
+      "merge_adopted": true,
+      "merge_exact": true,
+      "completed_round_trip": true,
+      "split_reasons": [],
+      "merge_reasons": [],
+      "status": "merge_adopted"
+    },
+    "dashboard": {
+      "split_call": 1,
+      "split_exact": true,
+      "merge_call": 2,
+      "split_adopted": true,
+      "merge_adopted": true,
+      "merge_exact": true,
+      "completed_round_trip": true,
+      "split_reasons": [],
+      "merge_reasons": [],
+      "status": "merge_adopted"
+    }
+  }
+}

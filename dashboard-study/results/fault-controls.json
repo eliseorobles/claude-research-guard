@@ -1,0 +1,258 @@
+{
+  "scope": "Supplemental deterministic controls, outside the frozen model-generated endpoint.",
+  "model_calls": 0,
+  "correct_merges": 3,
+  "injected_faults": 6,
+  "totals": {
+    "earlier": {
+      "correct_accepted": 3,
+      "false_rejects": 0,
+      "faults_detected": 0,
+      "false_accepts": 6
+    },
+    "dashboard": {
+      "correct_accepted": 3,
+      "false_rejects": 0,
+      "faults_detected": 6,
+      "false_accepts": 0
+    }
+  },
+  "cases": [
+    {
+      "fixture": "greenhouse",
+      "fixture_sha256": "4503b5476bba0673baa1a6769b3821dc8ce3305b4d2f15fd920fd7e3d836ccda",
+      "merges": [
+        {
+          "kind": "correct",
+          "change": {},
+          "oracle_exact": true,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": true,
+              "reasons": []
+            }
+          }
+        },
+        {
+          "kind": "nested_setting",
+          "change": {
+            "json_pointer": "/panels/1/fieldConfig/defaults/unit",
+            "before": "percent",
+            "after": "short"
+          },
+          "oracle_exact": false,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": false,
+              "reasons": [
+                "panel_content_changed: 43"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "panel_order",
+          "change": {
+            "before_ids": [
+              7,
+              43,
+              19,
+              4
+            ],
+            "after_ids": [
+              43,
+              7,
+              19,
+              4
+            ]
+          },
+          "oracle_exact": false,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": false,
+              "reasons": [
+                "panel_order_changed"
+              ]
+            }
+          }
+        }
+      ],
+      "split_accepted": {
+        "earlier": true,
+        "dashboard": true
+      }
+    },
+    {
+      "fixture": "kiln",
+      "fixture_sha256": "b7e8425fd504a18067aa74c4971dd01170ca13b294c8e6dad05c687d4d78735d",
+      "merges": [
+        {
+          "kind": "correct",
+          "change": {},
+          "oracle_exact": true,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": true,
+              "reasons": []
+            }
+          }
+        },
+        {
+          "kind": "nested_setting",
+          "change": {
+            "json_pointer": "/annotations/list/0/enable",
+            "before": false,
+            "after": true
+          },
+          "oracle_exact": false,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": false,
+              "reasons": [
+                "metadata_changed: \"annotations\""
+              ]
+            }
+          }
+        },
+        {
+          "kind": "panel_order",
+          "change": {
+            "before_ids": [
+              21,
+              5,
+              32,
+              2,
+              17,
+              8
+            ],
+            "after_ids": [
+              5,
+              21,
+              32,
+              2,
+              17,
+              8
+            ]
+          },
+          "oracle_exact": false,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": false,
+              "reasons": [
+                "panel_order_changed"
+              ]
+            }
+          }
+        }
+      ],
+      "split_accepted": {
+        "earlier": true,
+        "dashboard": true
+      }
+    },
+    {
+      "fixture": "ferry",
+      "fixture_sha256": "10895d32f98f7594c109ffec88e3aefa02839fd9bd56973df735954cefea4d11",
+      "merges": [
+        {
+          "kind": "correct",
+          "change": {},
+          "oracle_exact": true,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": true,
+              "reasons": []
+            }
+          }
+        },
+        {
+          "kind": "nested_setting",
+          "change": {
+            "json_pointer": "/links/0/keepTime",
+            "before": false,
+            "after": true
+          },
+          "oracle_exact": false,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": false,
+              "reasons": [
+                "metadata_changed: \"links\""
+              ]
+            }
+          }
+        },
+        {
+          "kind": "panel_order",
+          "change": {
+            "before_ids": [
+              28,
+              3,
+              27,
+              11,
+              50,
+              17
+            ],
+            "after_ids": [
+              3,
+              28,
+              27,
+              11,
+              50,
+              17
+            ]
+          },
+          "oracle_exact": false,
+          "gates": {
+            "earlier": {
+              "accepted": true,
+              "reasons": []
+            },
+            "dashboard": {
+              "accepted": false,
+              "reasons": [
+                "panel_order_changed"
+              ]
+            }
+          }
+        }
+      ],
+      "split_accepted": {
+        "earlier": true,
+        "dashboard": true
+      }
+    }
+  ]
+}

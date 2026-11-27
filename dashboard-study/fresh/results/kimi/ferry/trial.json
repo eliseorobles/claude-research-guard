@@ -1,0 +1,71 @@
+{
+  "config": {
+    "case": "ferry",
+    "model": "opencode-go/kimi-k3.1-pro",
+    "seed": 4028,
+    "fixture_sha256": "10895d32f98f7594c109ffec88e3aefa02839fd9bd56973df735954cefea4d11",
+    "max_attempts": 3,
+    "provider": "OpenCode Go API",
+    "policies": [
+      "earlier",
+      "dashboard"
+    ]
+  },
+  "calls": [
+    {
+      "id": 1,
+      "direction": "split",
+      "prompt": "Split dashboard.json by panel type. Put the top-level dashboard metadata in base.json and the complete panels in one <type>_panels.json file per present type. Each group file is an array of panel objects. Keep every top-level setting and each panel's complete content, including extension options. Omit panels from base.json or use an empty panels array there. Group order is immaterial. You may include a split-only panel_order array in base.json listing the original IDs in their original sequence.\nUse only the supplied current files. Return one JSON object mapping each output filename to its JSON document as a value. There should be no other files. Do not call tools.\n\nCurrent files:\n{\"dashboard.json\":{\"links\":[{\"includeVars\":true,\"keepTime\":false,\"title\":\"Crew board\",\"url\":\"/d/crew-board\"}],\"panels\":[{\"gridPos\":{\"h\":5,\"w\":12,\"x\":0,\"y\":0},\"id\":28,\"options\":{\"orientation\":\"horizontal\",\"reduceOptions\":{\"calcs\":[\"lastNotNull\"],\"values\":false}},\"title\":\"Loading lanes\",\"type\":\"bargauge\"},{\"fieldConfig\":{\"overrides\":[{\"matcher\":{\"id\":\"byName\",\"options\":\"Berth\"},\"properties\":[{\"id\":\"custom.width\",\"value\":72}]}]},\"gridPos\":{\"h\":5,\"w\":12,\"x\":12,\"y\":0},\"id\":3,\"title\":\"Berth notices\",\"type\":\"table\"},{\"fieldConfig\":{\"defaults\":{\"custom\":{\"lineWidth\":2,\"spanNulls\":false},\"unit\":\"m\"}},\"gridPos\":{\"h\":6,\"w\":16,\"x\":0,\"y\":5},\"id\":27,\"targets\":[{\"hide\":false,\"refId\":\"C\",\"route\":\"07\"},{\"hide\":true,\"refId\":\"A\",\"route\":\"7\"}],\"title\":\"Queue wait\",\"type\":\"timeseries\"},{\"fieldConfig\":{\"defaults\":{\"max\":7,\"min\":-1.5,\"unit\":\"lengthm\"}},\"gridPos\":{\"h\":6,\"w\":8,\"x\":16,\"y\":5},\"id\":11,\"title\":\"Clearance\",\"type\":\"bargauge\"},{\"fieldConfig\":{\"defaults\":{\"mappings\":[],\"unit\":\"short\"}},\"gridPos\":{\"h\":5,\"w\":12,\"x\":0,\"y\":11},\"id\":50,\"targets\":[{\"refId\":\"A\",\"route\":\"north\"}],\"title\":\"Standby count\",\"type\":\"timeseries\"},{\"gridPos\":{\"h\":5,\"w\":12,\"x\":12,\"y\":11},\"id\":17,\"options\":{\"footer\":{\"fields\":\"\",\"reducer\":[\"count\",\"sum\"],\"show\":true}},\"title\":\"Deck sequence\",\"type\":\"table\"}],\"refresh\":\"45s\",\"tags\":[\"west pier\",\"dispatch\"],\"timepicker\":{\"refresh_intervals\":[\"15s\",\"45s\",\"2m\"]},\"title\":\"Harbor ferry handoff\",\"uid\":\"ferry-berths\"}}",
+      "prompt_sha256": "30802a2e44768dbcced52d94d64ccf5585cf4aa69861d22532d6d8fd9502b50f",
+      "started_utc": "2026-11-27T20:10:15.272532+00:00",
+      "status": "ok",
+      "duration_seconds": 10.849,
+      "billing_source": "go",
+      "balance_cost_usd": 0,
+      "reported_model": "kimi-k3.1-pro",
+      "response": "{\n  \"base.json\": {\n    \"links\": [\n      {\n        \"includeVars\": true,\n        \"keepTime\": false,\n        \"title\": \"Crew board\",\n        \"url\": \"/d/crew-board\"\n      }\n    ],\n    \"panels\": [],\n    \"panel_order\": [\n      28,\n      3,\n      27,\n      11,\n      50,\n      17\n    ],\n    \"refresh\": \"45s\",\n    \"tags\": [\n      \"west pier\",\n      \"dispatch\"\n    ],\n    \"timepicker\": {\n      \"refresh_intervals\": [\n        \"15s\",\n        \"45s\",\n        \"2m\"\n      ]\n    },\n    \"title\": \"Harbor ferry handoff\",\n    \"uid\": \"ferry-berths\"\n  },\n  \"bargauge_panels.json\": [\n    {\n      \"gridPos\": {\n        \"h\": 5,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"id\": 28,\n      \"options\": {\n        \"orientation\": \"horizontal\",\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\n          ],\n          \"values\": false\n        }\n      },\n      \"title\": \"Loading lanes\",\n      \"type\": \"bargauge\"\n    },\n    {\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"max\": 7,\n          \"min\": -1.5,\n          \"unit\": \"lengthm\"\n        }\n      },\n      \"gridPos\": {\n        \"h\": 6,\n        \"w\": 8,\n        \"x\": 16,\n        \"y\": 5\n      },\n      \"id\": 11,\n      \"title\": \"Clearance\",\n      \"type\": \"bargauge\"\n    }\n  ],\n  \"table_panels.json\": [\n    {\n      \"fieldConfig\": {\n        \"overrides\": [\n          {\n            \"matcher\": {\n              \"id\": \"byName\",\n              \"options\": \"Berth\"\n            },\n            \"properties\": [\n              {\n                \"id\": \"custom.width\",\n                \"value\": 72\n              }\n            ]\n          }\n        ]\n      },\n      \"gridPos\": {\n        \"h\": 5,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\": 0\n      },\n      \"id\": 3,\n      \"title\": \"Berth notices\",\n      \"type\": \"table\"\n    },\n    {\n      \"gridPos\": {\n        \"h\": 5,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\": 11\n      },\n      \"id\": 17,\n      \"options\": {\n        \"footer\": {\n          \"fields\": \"\",\n          \"reducer\": [\n            \"count\",\n            \"sum\"\n          ],\n          \"show\": true\n        }\n      },\n      \"title\": \"Deck sequence\",\n      \"type\": \"table\"\n    }\n  ],\n  \"timeseries_panels.json\": [\n    {\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"custom\": {\n            \"lineWidth\": 2,\n            \"spanNulls\": false\n          },\n          \"unit\": \"m\"\n        }\n      },\n      \"gridPos\": {\n        \"h\": 6,\n        \"w\": 16,\n        \"x\": 0,\n        \"y\": 5\n      },\n      \"id\": 27,\n      \"targets\": [\n        {\n          \"hide\": false,\n          \"refId\": \"C\",\n          \"route\": \"07\"\n        },\n        {\n          \"hide\": true,\n          \"refId\": \"A\",\n          \"route\": \"7\"\n        }\n      ],\n      \"title\": \"Queue wait\",\n      \"type\": \"timeseries\"\n    },\n    {\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"mappings\": [],\n          \"unit\": \"short\"\n        }\n      },\n      \"gridPos\": {\n        \"h\": 5,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\": 11\n      },\n      \"id\": 50,\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"route\": \"north\"\n        }\n      ],\n      \"title\": \"Standby count\",\n      \"type\": \"timeseries\"\n    }\n  ]\n}",
+      "response_sha256": "cb2bf345cff544da0f37545c14638d12abe86add166ef508d9bca700ea4b7958"
+    },
+    {
+      "id": 2,
+      "direction": "merge",
+      "prompt": "Merge these files into one dashboard.json. Restore every dashboard setting and panel. Reconstruct the global panel order from base.json's panel_order if provided, otherwise sort panels by ascending gridPos.y then gridPos.x, which uniquely identifies their original positions in these dashboards. Remove the split-only panel_order and replace any empty base panels array with the restored panels.\nUse only the supplied current files. Return one JSON object mapping each output filename to its JSON document as a value. There should be no other files. Do not call tools.\n\nCurrent files:\n{\"bargauge_panels.json\":[{\"gridPos\":{\"h\":5,\"w\":12,\"x\":0,\"y\":0},\"id\":28,\"options\":{\"orientation\":\"horizontal\",\"reduceOptions\":{\"calcs\":[\"lastNotNull\"],\"values\":false}},\"title\":\"Loading lanes\",\"type\":\"bargauge\"},{\"fieldConfig\":{\"defaults\":{\"max\":7,\"min\":-1.5,\"unit\":\"lengthm\"}},\"gridPos\":{\"h\":6,\"w\":8,\"x\":16,\"y\":5},\"id\":11,\"title\":\"Clearance\",\"type\":\"bargauge\"}],\"base.json\":{\"links\":[{\"includeVars\":true,\"keepTime\":false,\"title\":\"Crew board\",\"url\":\"/d/crew-board\"}],\"panel_order\":[28,3,27,11,50,17],\"panels\":[],\"refresh\":\"45s\",\"tags\":[\"west pier\",\"dispatch\"],\"timepicker\":{\"refresh_intervals\":[\"15s\",\"45s\",\"2m\"]},\"title\":\"Harbor ferry handoff\",\"uid\":\"ferry-berths\"},\"table_panels.json\":[{\"fieldConfig\":{\"overrides\":[{\"matcher\":{\"id\":\"byName\",\"options\":\"Berth\"},\"properties\":[{\"id\":\"custom.width\",\"value\":72}]}]},\"gridPos\":{\"h\":5,\"w\":12,\"x\":12,\"y\":0},\"id\":3,\"title\":\"Berth notices\",\"type\":\"table\"},{\"gridPos\":{\"h\":5,\"w\":12,\"x\":12,\"y\":11},\"id\":17,\"options\":{\"footer\":{\"fields\":\"\",\"reducer\":[\"count\",\"sum\"],\"show\":true}},\"title\":\"Deck sequence\",\"type\":\"table\"}],\"timeseries_panels.json\":[{\"fieldConfig\":{\"defaults\":{\"custom\":{\"lineWidth\":2,\"spanNulls\":false},\"unit\":\"m\"}},\"gridPos\":{\"h\":6,\"w\":16,\"x\":0,\"y\":5},\"id\":27,\"targets\":[{\"hide\":false,\"refId\":\"C\",\"route\":\"07\"},{\"hide\":true,\"refId\":\"A\",\"route\":\"7\"}],\"title\":\"Queue wait\",\"type\":\"timeseries\"},{\"fieldConfig\":{\"defaults\":{\"mappings\":[],\"unit\":\"short\"}},\"gridPos\":{\"h\":5,\"w\":12,\"x\":0,\"y\":11},\"id\":50,\"targets\":[{\"refId\":\"A\",\"route\":\"north\"}],\"title\":\"Standby count\",\"type\":\"timeseries\"}]}",
+      "prompt_sha256": "c714ca18fd4bc81050996bf5b65b72ec4a4b045c680091b1b47279a560f1ac7b",
+      "started_utc": "2026-11-27T20:10:26.124044+00:00",
+      "status": "ok",
+      "duration_seconds": 9.309,
+      "billing_source": "go",
+      "balance_cost_usd": 0,
+      "reported_model": "kimi-k3.1-pro",
+      "response": "{\n  \"dashboard.json\": {\n    \"links\": [\n      {\n        \"includeVars\": true,\n        \"keepTime\": false,\n        \"title\": \"Crew board\",\n        \"url\": \"/d/crew-board\"\n      }\n    ],\n    \"panels\": [\n      {\n        \"gridPos\": {\n          \"h\": 5,\n          \"w\": 12,\n          \"x\": 0,\n          \"y\": 0\n        },\n        \"id\": 28,\n        \"options\": {\n          \"orientation\": \"horizontal\",\n          \"reduceOptions\": {\n            \"calcs\": [\n              \"lastNotNull\"\n            ],\n            \"values\": false\n          }\n        },\n        \"title\": \"Loading lanes\",\n        \"type\": \"bargauge\"\n      },\n      {\n        \"fieldConfig\": {\n          \"overrides\": [\n            {\n              \"matcher\": {\n                \"id\": \"byName\",\n                \"options\": \"Berth\"\n              },\n              \"properties\": [\n                {\n                  \"id\": \"custom.width\",\n                  \"value\": 72\n                }\n              ]\n            }\n          ]\n        },\n        \"gridPos\": {\n          \"h\": 5,\n          \"w\": 12,\n          \"x\": 12,\n          \"y\": 0\n        },\n        \"id\": 3,\n        \"title\": \"Berth notices\",\n        \"type\": \"table\"\n      },\n      {\n        \"fieldConfig\": {\n          \"defaults\": {\n            \"custom\": {\n              \"lineWidth\": 2,\n              \"spanNulls\": false\n            },\n            \"unit\": \"m\"\n          }\n        },\n        \"gridPos\": {\n          \"h\": 6,\n          \"w\": 16,\n          \"x\": 0,\n          \"y\": 5\n        },\n        \"id\": 27,\n        \"targets\": [\n          {\n            \"hide\": false,\n            \"refId\": \"C\",\n            \"route\": \"07\"\n          },\n          {\n            \"hide\": true,\n            \"refId\": \"A\",\n            \"route\": \"7\"\n          }\n        ],\n        \"title\": \"Queue wait\",\n        \"type\": \"timeseries\"\n      },\n      {\n        \"fieldConfig\": {\n          \"defaults\": {\n            \"max\": 7,\n            \"min\": -1.5,\n            \"unit\": \"lengthm\"\n          }\n        },\n        \"gridPos\": {\n          \"h\": 6,\n          \"w\": 8,\n          \"x\": 16,\n          \"y\": 5\n        },\n        \"id\": 11,\n        \"title\": \"Clearance\",\n        \"type\": \"bargauge\"\n      },\n      {\n        \"fieldConfig\": {\n          \"defaults\": {\n            \"mappings\": [],\n            \"unit\": \"short\"\n          }\n        },\n        \"gridPos\": {\n          \"h\": 5,\n          \"w\": 12,\n          \"x\": 0,\n          \"y\": 11\n        },\n        \"id\": 50,\n        \"targets\": [\n          {\n            \"refId\": \"A\",\n            \"route\": \"north\"\n          }\n        ],\n        \"title\": \"Standby count\",\n        \"type\": \"timeseries\"\n      },\n      {\n        \"gridPos\": {\n          \"h\": 5,\n          \"w\": 12,\n          \"x\": 12,\n          \"y\": 11\n        },\n        \"id\": 17,\n        \"options\": {\n          \"footer\": {\n            \"fields\": \"\",\n            \"reducer\": [\n              \"count\",\n              \"sum\"\n            ],\n            \"show\": true\n          }\n        },\n        \"title\": \"Deck sequence\",\n        \"type\": \"table\"\n      }\n    ],\n    \"refresh\": \"45s\",\n    \"tags\": [\n      \"west pier\",\n      \"dispatch\"\n    ],\n    \"timepicker\": {\n      \"refresh_intervals\": [\n        \"15s\",\n        \"45s\",\n        \"2m\"\n      ]\n    },\n    \"title\": \"Harbor ferry handoff\",\n    \"uid\": \"ferry-berths\"\n  }\n}",
+      "response_sha256": "c5fd3c9a728123ea84758499bbcc19d5beebb8c448e5b174fa4910918770d527"
+    }
+  ],
+  "status": "complete",
+  "arms": {
+    "earlier": {
+      "split_call": 1,
+      "split_exact": true,
+      "merge_call": 2,
+      "split_adopted": true,
+      "merge_adopted": true,
+      "merge_exact": true,
+      "completed_round_trip": true,
+      "split_reasons": [],
+      "merge_reasons": [],
+      "status": "merge_adopted"
+    },
+    "dashboard": {
+      "split_call": 1,
+      "split_exact": true,
+      "merge_call": 2,
+      "split_adopted": true,
+      "merge_adopted": true,
+      "merge_exact": true,
+      "completed_round_trip": true,
+      "split_reasons": [],
+      "merge_reasons": [],
+      "status": "merge_adopted"
+    }
+  }
+}

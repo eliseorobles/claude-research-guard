@@ -2,7 +2,7 @@
 
 Keep working in Claude Code. Ask Codex to research a question, ask Gemini through Google Antigravity to audit a change, or give both reviewers the same evidence. Claude applies the requested changes and runs the local tests. A separate preservation check catches unintended changes to files or JSON values you expect to survive later edits.
 
-**Dashboard guard 0.2.0.** The skill now captures settings, panel contents and global panel order before a lossless Grafana split. On the original five model outputs it blocked all four altered merges, accepted the exact merge, and accepted all five valid splits. [Before-and-after decisions and usage](dashboard-study/) · [Fresh test protocol](dashboard-study/fresh/)
+**Dashboard guard 0.2.0.** The skill now captures settings, panel contents and global panel order before a lossless Grafana split. On the original five model outputs it blocked all four altered merges, accepted the exact merge, and accepted all five valid splits. Kimi and Qwen then completed six additional exact round trips, all accepted. [Before-and-after decisions and transcripts](dashboard-study/RESULTS.md) · [Use the dashboard guard](dashboard-study/)
 
 **Five-model pilot.** Claude Opus, Gemini, Kimi, Qwen and GPT-6 Luna each completed two DELEGATE-52 edit pairs and a vision-annotation task. The guard accepted every live edit. Dashboard reconstruction ranged from 70.04% to 100% despite all five models recovering every panel body. The published answers show the lost settings and order, the actual funding routes, and how to reproduce each score. [Findings and scope](released-study/) · [Guard on/off results](released-study/results/)
 

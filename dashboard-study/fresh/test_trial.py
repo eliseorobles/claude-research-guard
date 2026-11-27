@@ -92,6 +92,13 @@ class FreshTrials(unittest.TestCase):
             run.return_value = {"status": "error", "error": "simulated provider error"}
             record = trial.trial("greenhouse", "qwen", out, True)
             self.assertEqual(run.call_count, 1)
+            self.assertEqual(record["status"], "provider_error")
+            self.assertEqual(trial.trial("greenhouse", "qwen", out, False), record)
+            record["calls"][0]["prompt"] += "changed"
+            trial.write(out / "trial.json", record)
+            with self.assertRaisesRegex(ValueError, "prompt differs"):
+                trial.trial("greenhouse", "qwen", out, False)
+            self.assertEqual(run.call_count, 1)
 
     def test_successful_archive_requires_matching_receipt_for_each_call(self):
         answers = iter((grouped(self.seed), {trial.MERGED: self.seed}))
@@ -111,13 +118,6 @@ class FreshTrials(unittest.TestCase):
                 trial.write(out / "trial.json", invalid)
                 with self.assertRaisesRegex(ValueError, "receipt"):
                     trial.trial("greenhouse", "qwen", out, False)
-            self.assertEqual(record["status"], "provider_error")
-            self.assertEqual(trial.trial("greenhouse", "qwen", out, False), record)
-            record["calls"][0]["prompt"] += "changed"
-            trial.write(out / "trial.json", record)
-            with self.assertRaisesRegex(ValueError, "prompt differs"):
-                trial.trial("greenhouse", "qwen", out, False)
-            self.assertEqual(run.call_count, 1)
 
 
 if __name__ == "__main__":
