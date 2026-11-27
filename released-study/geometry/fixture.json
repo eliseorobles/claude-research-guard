@@ -1,0 +1,10 @@
+{
+  "width": 11,
+  "height": 7,
+  "objects": [
+    {"id": "01", "class": "tile", "box": [0, 0, 1, 1]},
+    {"id": "02", "class": "bar", "box": [2, 1, 8, 5]},
+    {"id": "03", "class": "tile", "box": [9, 5, 11, 7]},
+    {"id": "04", "class": "strip", "box": [3, 0, 9, 1]}
+  ]
+}
