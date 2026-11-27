@@ -1,0 +1,17 @@
+{
+  "uid": "kiln-room-2",
+  "title": "Kiln room cycle",
+  "schemaVersion": 40,
+  "description": "A batch moves from preheat through soak and anneal.",
+  "time": {"from": "now-12h", "to": "now"},
+  "annotations": {"list": [{"name": "Maintenance", "enable": false, "iconColor": "#ab5d3c", "tags": []}]},
+  "templating": {"list": [{"name": "batch", "multi": true, "current": {"text": ["B09", "B02"], "value": ["09", "02"]}}]},
+  "panels": [
+    {"id": 21, "type": "stat", "title": "Door cycles", "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4}, "fieldConfig": {"defaults": {"decimals": 0, "min": 0}}},
+    {"id": 5, "type": "table", "title": "Batch ledger", "gridPos": {"x": 6, "y": 0, "w": 18, "h": 4}, "transformations": [{"id": "organize", "options": {"excludeByName": {"raw": true}, "renameByName": {"batch": "Batch ID"}}}]},
+    {"id": 32, "type": "timeseries", "title": "Probe temperature", "gridPos": {"x": 0, "y": 4, "w": 16, "h": 6}, "fieldConfig": {"defaults": {"unit": "celsius", "thresholds": {"mode": "absolute", "steps": [{"value": null, "color": "blue"}, {"value": 725, "color": "amber"}]}}}, "targets": [{"refId": "B", "sensor": "rim"}, {"refId": "A", "sensor": "core"}]},
+    {"id": 2, "type": "stat", "title": "Hold time", "gridPos": {"x": 16, "y": 4, "w": 8, "h": 6}, "fieldConfig": {"defaults": {"unit": "s", "noValue": "Awaiting sample"}}},
+    {"id": 17, "type": "table", "title": "Inspection notes", "gridPos": {"x": 0, "y": 10, "w": 10, "h": 5}, "options": {"showHeader": true, "cellHeight": "sm"}},
+    {"id": 8, "type": "state-timeline", "title": "Firing stages", "gridPos": {"x": 10, "y": 10, "w": 14, "h": 5}, "options": {"mergeValues": true, "rowHeight": 0.85, "legend": {"showLegend": false}}}
+  ]
+}

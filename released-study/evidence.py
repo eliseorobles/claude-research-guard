@@ -188,7 +188,7 @@ def verify(data, record):
         folder = Path(temp) / "run"
         try:
             relay.run(sample, folder, config["provider"], config["model"], rounds=1, seed=4028, maximum=3,
-                      editor=recorded)
+                      editor=recorded, dashboard_guard=config.get("dashboard_guard", relay.LEGACY_DASHBOARD))
         except EndOfArchive:
             require(not complete, "Missing calls in completed archive")
         require(relay.read(folder / "state.json") == config, "Frozen configuration mismatch")

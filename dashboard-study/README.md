@@ -1,0 +1,40 @@
+# Dashboard guard before and after
+
+The original guard checked the dashboard UID and the output filenames. A merge could pass while changing dependencies, variables, annotations, or the order in which panels appear. The new guard fingerprints the accepted dashboard **before the split**. It verifies the settings and every panel during the split, then checks the original global panel order when a merge is proposed. The editing model never receives the private baseline.
+
+## Saved DELEGATE-52 replies
+
+We replayed the same ten proposals from the earlier Grafana case, with an independent semantic comparison against the accepted dashboard. No models were called for this part. Both guards saw the same five valid splits, so the same five inverse proposals remained reachable. [Inputs, scores and model replies](../released-study/results/) · [Machine-readable before and after](results/saved.json)
+
+| Saved result | Original UID guard | New dashboard guard |
+| --- | ---: | ---: |
+| Valid proposals accepted | 6 of 6 | 6 of 6 |
+| Defective merges caught | 0 of 4 | 4 of 4 |
+| Defective dashboards delivered | 4 | 0 |
+| Exact dashboards delivered | 1 | 1 |
+| Cases held at a valid split | 0 | 4 |
+
+Gemini changed dashboard dependencies. Kimi changed only panel order. Qwen changed dependencies and templating. GPT-6 Luna changed annotations, templating and panel order. The new guard caught all four and accepted the exact Opus dashboard despite formatting differences. A held merge requires a corrected proposal. Holding it prevents delivery of a damaged dashboard and earns no credit for a completed merge.
+
+## Use the guard
+
+Use this check for **representation-preserving Grafana splits and merges** with a top-level `panels` array and unique panel IDs. Take the baseline from an accepted dashboard while its cross-group ordering is still known. The baseline stores metadata and panel fingerprints, types, and ordered IDs. Keep it outside the directory containing split outputs.
+
+```sh
+helper=skills/research-guard/scripts/dashboard.py
+python3 "$helper" snapshot baseline.json dashboard.json
+python3 "$helper" check-split baseline.json staged-split
+python3 "$helper" check-merged baseline.json candidate-dashboard.json
+```
+
+The split check accepts array group files and the `{"panels":[...]}` wrapper. A correct optional `panel_order` array in `base.json` can carry ordering across groups. The merged document must restore the original metadata, every complete panel object, and their original sequence. JSON formatting and object-key order do not affect the result. Exit 0 accepts an artifact, exit 1 rejects it, and exit 2 reports a baseline or usage error. The Claude Code skill runs these checks against staged files before replacing the working dashboard. [Skill instructions](../skills/research-guard/SKILL.md)
+
+## Reproduce the saved comparison
+
+With the pinned Microsoft dataset and dependencies from the earlier study installed, run this from the repository root. The replay verifies the original public archives before deriving either guard's decisions.
+
+```sh
+python3 dashboard-study/replay.py --data /path/to/delegate52.jsonl --verify dashboard-study/results/saved.json
+```
+
+[Dataset and environment setup](../released-study/#replay-from-a-checkout) · [Regression tests](../tests/test_dashboard.py)

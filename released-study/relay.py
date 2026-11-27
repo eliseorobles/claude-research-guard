@@ -16,12 +16,17 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 UPSTREAM = HERE.parent / "official-benchmark" / "upstream"
 sys.path.insert(0, str(UPSTREAM))
+sys.path.append(str(HERE.parent / "skills/research-guard/scripts"))
+import dashboard
 from utils_context import (format_file_names_for_prompt, is_context_complete, is_wildcard,
                            matches_wildcard, parse_context_string, stringify_context)
 
 POLICIES = ("unguarded", "guarded")
 RECEIPT_FIELDS = ("billing_source", "balance_cost_usd", "reported_model")
 SCHEMA = 1
+LEGACY_DASHBOARD = "uid-only"
+LOSSLESS_DASHBOARD = "split-merge-v2"
+DASHBOARD_FILE = "grafana_k8s_api_server.json"
 PGN_STATES = {"space_state", "imbalances_state", "purpose_state", "squares_state", "activity_state",
               "cpx_overlay_state"}
 PGN_HEADER = re.compile(r'^\[(Event|Site|Date|Round|White|Black|Result)\s+"((?:\\.|[^"\\])*)"\s*\]\s*$',
@@ -154,6 +159,22 @@ def online_edit(provider, model, prompt, folder, timeout):
     return edit(provider, model, prompt, folder, timeout)
 
 
+def check_dashboard_transition(edit, prior, candidate, policy, baselines):
+    if edit[1] == "panel_type_split":
+        # Capture the most recently accepted full dashboard at the start of each
+        # split/merge operation. The private baseline never enters the prompt.
+        try:
+            baselines[policy] = dashboard.make_baseline(
+                prior[DASHBOARD_FILE], group_types=("stat", "timeseries", "table"))
+        except (ValueError, KeyError):
+            baselines.pop(policy, None)
+    if policy not in baselines:
+        return ["missing valid pre-split dashboard baseline"]
+    if edit[1] == "panel_type_split":
+        return dashboard.check_split(baselines[policy], candidate)
+    return dashboard.check_merged(baselines[policy], candidate.get(DASHBOARD_FILE, ""))
+
+
 class Requests:
     """Persist attempted and successful requests independently of scored turn rows."""
 
@@ -271,7 +292,7 @@ def public_results(config, rows, requests, metrics):
 
 
 def run(sample, out, provider, model, rounds=10, seed=4013, maximum=39, timeout=180,
-        mode="run", editor=online_edit):
+        mode="run", editor=online_edit, dashboard_guard=None):
     if not 1 <= rounds <= 10 or maximum < 0 or timeout < 1:
         raise ValueError("Use 1–10 rounds, a nonnegative call limit and positive timeout")
     live = mode != "replay"
@@ -287,10 +308,19 @@ def run(sample, out, provider, model, rounds=10, seed=4013, maximum=39, timeout=
         raise ValueError("Missing initial context or ambiguous distractor name")
     text_template = template()
     edits = schedule(sample, rounds, seed)
+    if dashboard_guard is None:
+        if mode == "run":
+            dashboard_guard = LOSSLESS_DASHBOARD if sample_id == "json1" else LEGACY_DASHBOARD
+        else:
+            dashboard_guard = read(out / "state.json").get("dashboard_guard", LEGACY_DASHBOARD)
+    if dashboard_guard not in (LEGACY_DASHBOARD, LOSSLESS_DASHBOARD):
+        raise ValueError("Unknown dashboard guard version")
     config = {"version": SCHEMA, "sample": sample_id, "domain": domain, "start_state": start,
               "provider": provider, "model": model, "rounds": rounds, "seed": seed,
               "fixture_hash": digest(sample), "template_hash": digest(text_template),
               "schedule_hash": digest(edits)}
+    if dashboard_guard == LOSSLESS_DASHBOARD and sample_id == "json1":
+        config["dashboard_guard"] = dashboard_guard
     with writer_lock(out) if live else contextlib.nullcontext():
         if mode == "run":
             store(out / "state.json", config)
@@ -299,20 +329,38 @@ def run(sample, out, provider, model, rounds=10, seed=4013, maximum=39, timeout=
         calls = Requests(out, config, live, min(maximum, 4 * rounds - 1), timeout, editor)
         rows = []
         current = {policy: initial for policy in POLICIES}
+        dashboard_baselines = {}
+        guarded_paused = False
         for turn, edit in enumerate(edits, 1):
             policies = list(POLICIES)
             random.Random(digest([seed, sample_id, turn, "arm"])).shuffle(policies)
             for policy in policies:
                 prior = current[policy]
-                prompt = prompt_for(prior, distractors, edit, text_template, sample_id, seed, turn)
-                call = calls.get(turn, prompt)
-                candidate = parse_context_string(call["response"])
+                paused = policy == "guarded" and guarded_paused
+                call_id = None
+                candidate = {}
+                if not paused:
+                    prompt = prompt_for(prior, distractors, edit, text_template, sample_id, seed, turn)
+                    call = calls.get(turn, prompt)
+                    call_id = call["id"]
+                    candidate = parse_context_string(call["response"])
                 checks = inspect_candidate(sample_id, edit, prior, candidate, distractors)
+                if paused:
+                    checks["reasons"] = ["awaiting_dashboard_correction"]
+                    checks["invariants"] = {}
+                elif config.get("dashboard_guard") and "panel_type_split" in edit[:2]:
+                    problems = check_dashboard_transition(edit, prior, candidate, policy, dashboard_baselines)
+                    checks["invariants"]["lossless_dashboard"] = not problems
+                    checks["reasons"].extend(problems)
+                    if policy == "guarded" and checks["reasons"]:
+                        # The next edit assumes a successful transition. Wait for a
+                        # correction instead of sending the held artifact as that state.
+                        guarded_paused = True
                 adopted = policy == "unguarded" or not checks["reasons"]
                 retained = candidate if adopted else prior
                 current[policy] = retained
                 rows.append({"turn": turn, "direction": edit[4], "policy": policy, "target_state": edit[1],
-                             "call": call["id"], "adopted": adopted, "changed": prior != candidate,
+                             "call": call_id, "adopted": adopted, "changed": not paused and prior != candidate,
                              "checks": checks, "reasons": checks["reasons"], "candidate": candidate,
                              "retained": retained})
             if live:
@@ -342,6 +390,8 @@ def main():
     live.add_argument("--max-calls", type=int, required=True, help="total attempts across this case, including prior failures and interrupted calls")
     live.add_argument("--timeout", type=int, default=180)
     live.add_argument("--resume", action="store_true")
+    live.add_argument("--dashboard-guard", choices=[LOSSLESS_DASHBOARD, LEGACY_DASHBOARD],
+                      help="new Grafana runs default to split-merge-v2; old checkpoints retain their recorded policy")
     replay = sub.add_parser("replay")
     for parser in (live, replay):
         parser.add_argument("--data", required=True, type=Path)
@@ -351,7 +401,7 @@ def main():
     if args.command == "run":
         sample = load_sample(args.data, args.sample)
         result = run(sample, args.out, args.provider, args.model, args.rounds, args.seed, args.max_calls,
-                     args.timeout, "resume" if args.resume else "run")
+                     args.timeout, "resume" if args.resume else "run", dashboard_guard=args.dashboard_guard)
     else:
         config = read(args.out / "state.json")
         sample = load_sample(args.data, config["sample"])

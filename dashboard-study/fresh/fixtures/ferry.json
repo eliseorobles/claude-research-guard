@@ -1,0 +1,16 @@
+{
+  "uid": "ferry-berths",
+  "title": "Harbor ferry handoff",
+  "tags": ["west pier", "dispatch"],
+  "refresh": "45s",
+  "links": [{"title": "Crew board", "url": "/d/crew-board", "includeVars": true, "keepTime": false}],
+  "timepicker": {"refresh_intervals": ["15s", "45s", "2m"]},
+  "panels": [
+    {"id": 28, "type": "bargauge", "title": "Loading lanes", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 5}, "options": {"orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "values": false}}},
+    {"id": 3, "type": "table", "title": "Berth notices", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 5}, "fieldConfig": {"overrides": [{"matcher": {"id": "byName", "options": "Berth"}, "properties": [{"id": "custom.width", "value": 72}]}]}},
+    {"id": 27, "type": "timeseries", "title": "Queue wait", "gridPos": {"x": 0, "y": 5, "w": 16, "h": 6}, "targets": [{"refId": "C", "route": "07", "hide": false}, {"refId": "A", "route": "7", "hide": true}], "fieldConfig": {"defaults": {"unit": "m", "custom": {"spanNulls": false, "lineWidth": 2}}}},
+    {"id": 11, "type": "bargauge", "title": "Clearance", "gridPos": {"x": 16, "y": 5, "w": 8, "h": 6}, "fieldConfig": {"defaults": {"unit": "lengthm", "min": -1.5, "max": 7}}},
+    {"id": 50, "type": "timeseries", "title": "Standby count", "gridPos": {"x": 0, "y": 11, "w": 12, "h": 5}, "fieldConfig": {"defaults": {"unit": "short", "mappings": []}}, "targets": [{"refId": "A", "route": "north"}]},
+    {"id": 17, "type": "table", "title": "Deck sequence", "gridPos": {"x": 12, "y": 11, "w": 12, "h": 5}, "options": {"footer": {"show": true, "reducer": ["count", "sum"], "fields": ""}}}
+  ]
+}

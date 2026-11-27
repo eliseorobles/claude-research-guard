@@ -18,6 +18,8 @@ All five earned 100% on the official chess score. Qwen and GPT-6 Luna restored t
 
 Opus and Gemini ran through Antigravity. Kimi, Qwen and GPT-6 Luna ran through the OpenCode Go API using the existing OpenCode login. The native Claude Code and Codex CLI subscription routes were held because their zero-overage settings could not be verified. The supplement records the model and harness substitutions before their experimental calls. The earlier native CLI experiments have separate results. [Routing record](SUPPLEMENT.md) · [Earlier native runs](../benchmark/results/)
 
+The published pilot used the original UID check. Historical evidence and checkpoints replay with that policy. New `relay.py run` invocations on the Grafana split/merge use the lossless dashboard guard by default. Pass `--dashboard-guard uid-only` to repeat the original policy explicitly. [Before-and-after dashboard study](../dashboard-study/)
+
 ## Replay from a checkout
 
 The following commands need Python 3.11, two domain scorers and the pinned dataset. They download Microsoft's public inputs once. After that, verification runs offline without any model accounts.

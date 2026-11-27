@@ -1,0 +1,12 @@
+{
+  "uid": "greenhouse-day",
+  "title": "Greenhouse day shift",
+  "timezone": "utc",
+  "tags": ["glasshouse", "day shift"],
+  "panels": [
+    {"id": 7, "type": "stat", "title": "Open vents", "gridPos": {"x": 0, "y": 0, "w": 8, "h": 4}, "targets": [{"refId": "A", "expr": "open_vents"}]},
+    {"id": 43, "type": "timeseries", "title": "Humidity", "gridPos": {"x": 8, "y": 0, "w": 16, "h": 4}, "fieldConfig": {"defaults": {"unit": "percent"}}},
+    {"id": 19, "type": "stat", "title": "Lit benches", "gridPos": {"x": 0, "y": 4, "w": 8, "h": 4}, "targets": [{"refId": "A", "expr": "lit_benches"}]},
+    {"id": 4, "type": "table", "title": "Sensor list", "gridPos": {"x": 8, "y": 4, "w": 16, "h": 4}, "options": {"showHeader": true}}
+  ]
+}

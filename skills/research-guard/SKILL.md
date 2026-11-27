@@ -1,6 +1,6 @@
 ---
 name: research-guard
-description: Delegate source research to Codex or independent evidence review to Google Antigravity from Claude Code. Use for research handoffs, disputed performance claims, and preserving earlier requirements across edits.
+description: Delegate source research to Codex or independent review to Antigravity from Claude Code. Verify performance claims, preserve earlier requirements across edits, and check lossless Grafana dashboard splits and merges.
 ---
 
 # Research Guard
@@ -47,6 +47,29 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/preserve.py" check baseline.json
 Keep the baseline from the accepted state. Check it alongside tests for the new behavior on every subsequent turn. If a check fails, inspect the diff and repair unintended drift. If the user changes a protected requirement, retain the old baseline and create a new one for the new scope. A preservation check covers only the selected files or values. Use behavioral tests for invariants such as trace forwarding, output parity, and cache invalidation. This practice addresses the accumulated editing errors measured by [DELEGATE-52](https://arxiv.org/abs/2604.15597).
 
 Check the actual project file. When a reviewer returns a document along with commentary, extract the unambiguous document payload before running a format check. Keep the complete original reply with the handoff. If several candidate documents appear, resolve which one belongs to the requested file before using it.
+
+## Split or merge a Grafana dashboard
+
+Use the bundled checks for a lossless split or merge of a Grafana dashboard with a top-level `panels` array and unique panel IDs. Before editing, take a local baseline from the accepted single-file dashboard. Use the actual project path in place of `dashboards/service.json`. Keep the original dashboard and record the baseline path for the merge handoff.
+
+```sh
+helper="${CLAUDE_SKILL_DIR}/scripts/dashboard.py"
+mkdir -p .research-guard
+trial=$(mktemp -d .research-guard/dashboard-XXXXXX)
+mkdir "$trial/split"
+python3 "$helper" snapshot "$trial/baseline.json" dashboards/service.json
+```
+
+The snapshot prints its path. In later shell calls, set `trial` to that directory and `helper` to the bundled script again. The snapshot derives groups from the dashboard's panel types. If the task requires a file for a type with no panels, add `--group-type TYPE` when taking the snapshot. Write `base.json` and the proposed `TYPE_panels.json` files into the empty split directory, then check them. On the merge turn, stage the proposed single file and check it against the **same pre-split baseline**. Run each command when its input is ready.
+
+```sh
+python3 "$helper" check-split "$trial/baseline.json" "$trial/split"
+python3 "$helper" check-merged "$trial/baseline.json" "$trial/merged.json"
+```
+
+Adopt a staged result only after its check passes. Before replacing working files, recheck the current inputs against the baseline so you can reconcile edits made during staging. Verify the result at its final path. On failure, retain the working files and inspect the reported differences. For a lossless merge, use the verified base metadata, the complete panel objects from the split, and the original sequence of panel IDs. Stage the correction and rerun the merge check. A rejected candidate counts as a failed edit until a corrected candidate passes.
+
+If a merge starts without a baseline, recover the accepted pre-split dashboard from version control or a saved handoff and snapshot it first. Grouped panel files alone can lose the ordering between groups. If the original cannot be recovered, report that the lossless merge is unverified. For an intentional settings or panel change, establish the newly accepted dashboard before using it as a baseline for a subsequent lossless transformation.
 
 ## Report the result
 
