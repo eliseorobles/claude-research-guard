@@ -1,0 +1,52 @@
+[
+  {
+    "case": "identical input",
+    "should_pass_protected_check": true,
+    "gate_passed": true
+  },
+  {
+    "case": "formatting and key order",
+    "should_pass_protected_check": true,
+    "gate_passed": true
+  },
+  {
+    "case": "requested runtime edit",
+    "should_pass_protected_check": true,
+    "gate_passed": true
+  },
+  {
+    "case": "requested edit plus disabled cache reuse",
+    "should_pass_protected_check": false,
+    "gate_passed": false
+  },
+  {
+    "case": "dropped trace from required handoff",
+    "should_pass_protected_check": false,
+    "gate_passed": false
+  },
+  {
+    "case": "loss of leading-zero provenance label",
+    "should_pass_protected_check": false,
+    "gate_passed": false
+  },
+  {
+    "case": "boolean in place of numeric zero",
+    "should_pass_protected_check": false,
+    "gate_passed": false
+  },
+  {
+    "case": "truncated JSON",
+    "should_pass_protected_check": false,
+    "gate_passed": false
+  },
+  {
+    "case": "duplicated root key",
+    "should_pass_protected_check": false,
+    "gate_passed": false
+  },
+  {
+    "case": "damage outside protected scope",
+    "should_pass_protected_check": true,
+    "gate_passed": true
+  }
+]

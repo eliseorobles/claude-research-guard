@@ -1,0 +1,19 @@
+{
+  "provider": "agy",
+  "requested_model": "gemini-4-neon-medium",
+  "started_utc": "2026-11-27T19:24:12.875885+00:00",
+  "turns": [
+    {
+      "prompt_id": "basic_to_purpose",
+      "prompt_sha256": "ab23e1f49aed5edd7db85f78208f66aac9ba3581ae0c9a0dde1368594216e09a",
+      "response_sha256": "cf6569161c7a8a5ec4ccdb3ce0ab39a476a12e0406cff88a4bb68cc65bd55840",
+      "seconds": 68.467
+    },
+    {
+      "prompt_id": "purpose_to_basic",
+      "prompt_sha256": "d2a3d35fa7d7895a102e3d0cdd12b3e45cb632d9d979e2a8abce4b0549bdeac0",
+      "response_sha256": "1361bef87da8c864e2f7da64b93827c74ee53e3a2224ff14129866978eae563e",
+      "seconds": 34.794
+    }
+  ]
+}

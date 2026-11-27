@@ -1,0 +1,727 @@
+{
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "calls": 20,
+  "policies": {
+    "unguarded": {
+      "rs_at_turn": {
+        "2": 1.0,
+        "4": 1.0,
+        "6": 1.0,
+        "8": 1.0,
+        "10": 1.0,
+        "12": 1.0,
+        "14": 1.0,
+        "16": 1.0,
+        "18": 1.0,
+        "20": 1.0
+      },
+      "exact_round_trips": 10,
+      "forward_targets_met": 10,
+      "inverse_targets_met": 10,
+      "adopted_turns": 20,
+      "protected_failures": 0
+    },
+    "guarded": {
+      "rs_at_turn": {
+        "2": 1.0,
+        "4": 1.0,
+        "6": 1.0,
+        "8": 1.0,
+        "10": 1.0,
+        "12": 1.0,
+        "14": 1.0,
+        "16": 1.0,
+        "18": 1.0,
+        "20": 1.0
+      },
+      "exact_round_trips": 10,
+      "forward_targets_met": 10,
+      "inverse_targets_met": 10,
+      "adopted_turns": 20,
+      "protected_failures": 0
+    }
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 1,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 1,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 1,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 2,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 2,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 2,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 2,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 3,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 3,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 3,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 3,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 4,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 4,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 4,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 4,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 5,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 5,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 5,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 5,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 6,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 6,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 6,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 6,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 7,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 7,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 7,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 7,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 8,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 8,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 8,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 8,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 9,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 9,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 9,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 9,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 10,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 10,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 10,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 10,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 11,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 11,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 11,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 11,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 12,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 12,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 12,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 12,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 13,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 13,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 13,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 13,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9333333333333333,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 14,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 14,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 14,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 14,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 15,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 15,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 15,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 15,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 16,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 16,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 16,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 16,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 17,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 17,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 17,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 17,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.975,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 18,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 18,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 18,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 18,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 19,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 19,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 19,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 19,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.9666666666666667,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 20,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 20,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 20,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 20,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    }
+  ]
+}

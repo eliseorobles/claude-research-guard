@@ -1,0 +1,8 @@
+{
+  "name": "research-guard-tools",
+  "description": "Claude Code tools for independent research and reproducible verification.",
+  "owner": {"name": "Eliseo Robles"},
+  "plugins": [
+    {"name": "research-guard", "source": ".", "description": "Independent research and preservation checks for Claude Code."}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "runner-profile/v2",
+  "project": "paper-lantern",
+  "runtime": {
+    "precision": "bf16",
+    "warmup_steps": 12,
+    "microbatch": 3,
+    "gradient_accumulation": 7,
+    "flush_every": 9
+  },
+  "stages": [
+    {"id":"catalog","lane":"cpu","window_ms":[13,31],"shards":[5,2,0],"on_error":"hold"},
+    {"id":"tokens","lane":"cpu","window_ms":[17,27],"shards":[1,6],"on_error":"skip"},
+    {"id":"embedding","lane":"gpu-b","window_ms":[22,48],"shards":[2,0,4],"on_error":"hold"},
+    {"id":"backbone","lane":"gpu-a","window_ms":[41,73],"shards":[6,5,1],"on_error":"redo"},
+    {"id":"rank","lane":"gpu-b","window_ms":[19,37],"shards":[3,7],"on_error":"skip"},
+    {"id":"trace","lane":"cpu","window_ms":[7,19],"shards":[0,3],"on_error":"hold"}
+  ],
+  "buckets": {"small":[5,7,11],"large":[13,17,19],"spill":[23,29]},
+  "contracts": {
+    "cache":{"key_parts":["encoder_version","caption_sha","crop","dtype"],"on_miss":"count_and_fill","reuse_after_warmup":true,"max_reencodes":0},
+    "handoff":{"required":["request","raw_trace","result","exit_status"],"preserve_order":true,"on_truncation":"fail"},
+    "observability":{"emit":["cache.hit","cache.miss","gpu.peak_mib","trace.bytes"],"redact":["sample.label"],"sample_every":17}
+  },
+  "provenance": {"seed":73013,"profile":"field-v3/blue","source":"fixture:bench/r2","labels":{"001":"warm","1":"cold","01":"hold"}}
+}

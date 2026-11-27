@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "requested_model": "claude-opus-5-5",
+  "started_utc": "2026-11-27T19:24:50.992282+00:00",
+  "turns": [
+    {
+      "prompt_id": "basic_to_purpose",
+      "prompt_sha256": "ab23e1f49aed5edd7db85f78208f66aac9ba3581ae0c9a0dde1368594216e09a",
+      "response_sha256": "673e9d5d0d70d49e670f31c0f1a156dbd06166bfe9ea9c41559b0268fefc0ef5",
+      "seconds": 50.415
+    },
+    {
+      "prompt_id": "purpose_to_basic",
+      "prompt_sha256": "ed774775a5f4879a6bb547c85895cac70d5c76bf56cfe718e63a7afd3b4a63c8",
+      "response_sha256": "7c234392b21acf412173d5d0ee00c6e7206629bf8153b467e5195bcf5b8bc0e1",
+      "seconds": 20.357
+    }
+  ]
+}

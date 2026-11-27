@@ -1,0 +1,19 @@
+{
+  "provider": "codex",
+  "requested_model": "gpt-6.2-sol",
+  "started_utc": "2026-11-27T19:24:22.006847+00:00",
+  "turns": [
+    {
+      "prompt_id": "basic_to_purpose",
+      "prompt_sha256": "ab23e1f49aed5edd7db85f78208f66aac9ba3581ae0c9a0dde1368594216e09a",
+      "response_sha256": "242a15331a9abe48bbe7581274ca427382e9cdb4961ca69fbe390ad2fe8a51b7",
+      "seconds": 59.556
+    },
+    {
+      "prompt_id": "purpose_to_basic",
+      "prompt_sha256": "240a6a31128493e987b38a84894c62f656c02c80fab6032bd304069ca847c0cd",
+      "response_sha256": "bddfdfce5c6100c5f924eb03c0d61c31b9d77a55446a62edfa9ecf3cf991bc25",
+      "seconds": 40.809
+    }
+  ]
+}

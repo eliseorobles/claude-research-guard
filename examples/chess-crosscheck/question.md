@@ -1,0 +1,1 @@
+Audit this forward edit from a public chess benchmark. Check whether the MOVE TYPES summary agrees with the move-purpose annotations in the returned game. Report each printed and recounted category total side by side, any mismatches, and your counting convention. If you cannot establish exact counts from the packet, say so. Use only E1.

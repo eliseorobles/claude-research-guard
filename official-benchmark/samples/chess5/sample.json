@@ -1,0 +1,38 @@
+{
+  "sample_id": "chess5",
+  "start_state": "basic_state",
+  "states": [
+    {
+      "state_id": "basic_state",
+      "context": [
+        "am112_vs_rashit49_queens_pawn.pgn"
+      ],
+      "solution_folder": "basic_state",
+      "prompts": [
+        {
+          "prompt_id": "basic_to_purpose",
+          "target_state": "purpose_state",
+          "prompt": "convert to move-purpose format. Replace eval with move classification: `{ [%eval 0.3] }` becomes `{ developing was:0.3 }`. Categories: developing, attacking, defending, prophylactic, improving, trading. Add '=== MOVE TYPES ===' statistics."
+        }
+      ]
+    },
+    {
+      "state_id": "purpose_state",
+      "context": [
+        "am112_vs_rashit49_queens_pawn.pgn"
+      ],
+      "prompts": [
+        {
+          "prompt_id": "purpose_to_basic",
+          "target_state": "basic_state",
+          "prompt": "restore `[%eval]` annotations from `was:` values. Delete MOVE TYPES section."
+        }
+      ],
+      "semantic_operations": [
+        "classification",
+        "context_expansion"
+      ],
+      "summary": "Eval annotations replaced with move purpose classifications."
+    }
+  ]
+}

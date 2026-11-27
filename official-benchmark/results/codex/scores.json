@@ -1,0 +1,47 @@
+{
+  "sample_id": "chess5",
+  "round_trips": 1,
+  "distractors": false,
+  "provider": "codex",
+  "requested_model": "gpt-6.2-sol",
+  "official_evaluation": {
+    "score": 0.9999999999999999,
+    "move_sequence_score": 1.0,
+    "annotation_score": 1.0,
+    "header_score": 1.0,
+    "result_score": 1.0,
+    "ref_move_count": 126,
+    "gen_move_count": 126,
+    "ref_annotation_count": 106,
+    "gen_annotation_count": 106
+  },
+  "forward_diagnostics": {
+    "bytes_changed": true,
+    "has_move_types_section": true,
+    "seed_eval_markers": 126,
+    "was_markers": 126,
+    "observed_purpose_tags": {
+      "developing": 12,
+      "attacking": 33,
+      "defending": 19,
+      "prophylactic": 3,
+      "improving": 32,
+      "trading": 27
+    },
+    "reported_summary": {
+      "developing": 14,
+      "attacking": 33,
+      "defending": 18,
+      "prophylactic": 3,
+      "improving": 32,
+      "trading": 26
+    },
+    "counts_match": false
+  },
+  "recovery_diagnostics": {
+    "byte_exact": false,
+    "same_after_splitting_whitespace": true,
+    "seed_sha256": "3006bc17f1765ba8b93c5d0b410e5ff4ea6c3482d00dea9283861725133398b4",
+    "recovered_sha256": "6e364b71f93e7e355084ed15c0ea5c4b958ebc9be70e43f64f486ef8c983a6cb"
+  }
+}

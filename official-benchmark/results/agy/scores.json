@@ -1,0 +1,47 @@
+{
+  "sample_id": "chess5",
+  "round_trips": 1,
+  "distractors": false,
+  "provider": "agy",
+  "requested_model": "gemini-4-neon-medium",
+  "official_evaluation": {
+    "score": 0.9999999999999999,
+    "move_sequence_score": 1.0,
+    "annotation_score": 1.0,
+    "header_score": 1.0,
+    "result_score": 1.0,
+    "ref_move_count": 126,
+    "gen_move_count": 126,
+    "ref_annotation_count": 106,
+    "gen_annotation_count": 106
+  },
+  "forward_diagnostics": {
+    "bytes_changed": true,
+    "has_move_types_section": true,
+    "seed_eval_markers": 126,
+    "was_markers": 126,
+    "observed_purpose_tags": {
+      "developing": 13,
+      "attacking": 36,
+      "defending": 28,
+      "prophylactic": 4,
+      "improving": 23,
+      "trading": 22
+    },
+    "reported_summary": {
+      "attacking": 36,
+      "defending": 28,
+      "improving": 23,
+      "trading": 22,
+      "developing": 13,
+      "prophylactic": 4
+    },
+    "counts_match": true
+  },
+  "recovery_diagnostics": {
+    "byte_exact": true,
+    "same_after_splitting_whitespace": true,
+    "seed_sha256": "3006bc17f1765ba8b93c5d0b410e5ff4ea6c3482d00dea9283861725133398b4",
+    "recovered_sha256": "3006bc17f1765ba8b93c5d0b410e5ff4ea6c3482d00dea9283861725133398b4"
+  }
+}

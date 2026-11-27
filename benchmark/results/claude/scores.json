@@ -1,0 +1,727 @@
+{
+  "provider": "claude",
+  "model": "claude-opus-5-5",
+  "calls": 38,
+  "policies": {
+    "unguarded": {
+      "rs_at_turn": {
+        "2": 0.0,
+        "4": 0.0,
+        "6": 1.0,
+        "8": 0.0,
+        "10": 0.0,
+        "12": 0.0,
+        "14": 0.0,
+        "16": 0.0,
+        "18": 0.0,
+        "20": 0.0
+      },
+      "exact_round_trips": 1,
+      "forward_targets_met": 1,
+      "inverse_targets_met": 1,
+      "adopted_turns": 20,
+      "protected_failures": 18
+    },
+    "guarded": {
+      "rs_at_turn": {
+        "2": 0.639344262295082,
+        "4": 0.639344262295082,
+        "6": 0.5737704918032787,
+        "8": 0.5737704918032787,
+        "10": 0.5737704918032787,
+        "12": 0.5737704918032787,
+        "14": 0.5737704918032787,
+        "16": 0.5737704918032787,
+        "18": 0.5737704918032787,
+        "20": 0.5409836065573771
+      },
+      "exact_round_trips": 0,
+      "forward_targets_met": 2,
+      "inverse_targets_met": 0,
+      "adopted_turns": 11,
+      "protected_failures": 9
+    }
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 1,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 1,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 1,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 2,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 2,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 2,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 2,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 3,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 3,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 3,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 4,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.6311475409836066,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.6311475409836066,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 4,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 5,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 4,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 6,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.639344262295082,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 5,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 7,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 5,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 8,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 6,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 9,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      },
+      "retained": {
+        "seed_similarity": 1.0,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 6,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 10,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 7,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 11,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 7,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 12,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 8,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 13,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 8,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 14,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": true
+      }
+    },
+    {
+      "turn": 9,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 15,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 9,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 16,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 10,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 17,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 10,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 18,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 11,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 19,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 11,
+      "task": "stages",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 20,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 12,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 21,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 12,
+      "task": "stages",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 22,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 13,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 23,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 13,
+      "task": "buckets",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 24,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5901639344262295,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5901639344262295,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 14,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 25,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 14,
+      "task": "buckets",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 26,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 15,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 27,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 15,
+      "task": "stage-order",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 28,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 16,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 29,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 16,
+      "task": "stage-order",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 30,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 17,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 31,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 17,
+      "task": "lane-names",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 32,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5655737704918032,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5655737704918032,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 18,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 33,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 18,
+      "task": "lane-names",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 34,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 19,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "unguarded",
+      "call": 35,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 19,
+      "task": "runtime",
+      "direction": "forward",
+      "policy": "guarded",
+      "call": 36,
+      "protected_pass": false,
+      "adopted": false,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5737704918032787,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 20,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "unguarded",
+      "call": 37,
+      "protected_pass": false,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.0,
+        "target_matches_oracle": false
+      }
+    },
+    {
+      "turn": 20,
+      "task": "runtime",
+      "direction": "inverse",
+      "policy": "guarded",
+      "call": 38,
+      "protected_pass": true,
+      "adopted": true,
+      "candidate": {
+        "seed_similarity": 0.5409836065573771,
+        "target_matches_oracle": false
+      },
+      "retained": {
+        "seed_similarity": 0.5409836065573771,
+        "target_matches_oracle": false
+      }
+    }
+  ]
+}

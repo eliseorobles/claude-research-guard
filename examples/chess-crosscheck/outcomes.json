@@ -1,0 +1,60 @@
+{
+  "source": "../../official-benchmark/results/codex/turn-1.md",
+  "attempts": [
+    {
+      "packet": "prompt.txt",
+      "provider": "codex",
+      "requested_model": "gpt-6.2-sol",
+      "status": "ok",
+      "prompt_sha256": "ffd0c187fe8dff0fc87a3e913f8594d42bae0d0df822da77672972d359255e21",
+      "evidence_sha256": "242a15331a9abe48bbe7581274ca427382e9cdb4961ca69fbe390ad2fe8a51b7",
+      "report": "codex-1.md"
+    },
+    {
+      "packet": "prompt.txt",
+      "provider": "agy",
+      "requested_model": "gemini-4-neon-medium",
+      "status": "error",
+      "prompt_sha256": "ffd0c187fe8dff0fc87a3e913f8594d42bae0d0df822da77672972d359255e21",
+      "evidence_sha256": "242a15331a9abe48bbe7581274ca427382e9cdb4961ca69fbe390ad2fe8a51b7",
+      "error": "Antigravity returned an empty final response",
+      "cli_final_status": "SUCCESS",
+      "final_response_chars": 0,
+      "denied_actions": [
+        "Bash"
+      ]
+    },
+    {
+      "packet": "prompt.txt",
+      "provider": "agy",
+      "requested_model": "gemini-4-neon-medium",
+      "status": "error",
+      "prompt_sha256": "ffd0c187fe8dff0fc87a3e913f8594d42bae0d0df822da77672972d359255e21",
+      "evidence_sha256": "242a15331a9abe48bbe7581274ca427382e9cdb4961ca69fbe390ad2fe8a51b7",
+      "error": "Antigravity returned an empty final response",
+      "cli_final_status": "SUCCESS",
+      "final_response_chars": 0,
+      "denied_actions": [
+        "Bash"
+      ]
+    },
+    {
+      "packet": "revised-prompt.txt",
+      "provider": "codex",
+      "requested_model": "gpt-6.2-sol",
+      "status": "ok",
+      "prompt_sha256": "b27a12345635060f6d004dc543a7673e0dce72aaa8bb80ed0cf2f38ebb847e7e",
+      "evidence_sha256": "242a15331a9abe48bbe7581274ca427382e9cdb4961ca69fbe390ad2fe8a51b7",
+      "report": "codex-4.md"
+    },
+    {
+      "packet": "revised-prompt.txt",
+      "provider": "agy",
+      "requested_model": "gemini-4-neon-medium",
+      "status": "ok",
+      "prompt_sha256": "b27a12345635060f6d004dc543a7673e0dce72aaa8bb80ed0cf2f38ebb847e7e",
+      "evidence_sha256": "242a15331a9abe48bbe7581274ca427382e9cdb4961ca69fbe390ad2fe8a51b7",
+      "report": "agy-5.md"
+    }
+  ]
+}
