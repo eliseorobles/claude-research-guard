@@ -2,6 +2,8 @@
 
 Keep working in Claude Code. Ask Codex to research a question, ask Gemini through Google Antigravity to audit a change, or give both reviewers the same evidence. Claude applies the requested changes and runs the local tests. A separate preservation check catches unintended changes to files or JSON values you expect to survive later edits.
 
+**Five-model pilot.** Claude Opus, Gemini, Kimi, Qwen and GPT-6 Luna each completed two DELEGATE-52 edit pairs and a vision-annotation task. The guard accepted every live edit. Dashboard reconstruction ranged from 70.04% to 100% despite all five models recovering every panel body. The published answers show the lost settings and order, the actual funding routes, and how to reproduce each score. [Findings and scope](released-study/) · [Guard on/off results](released-study/results/)
+
 On a released DELEGATE-52 chess task, all three models recovered all 126 half-moves. One forward edit still contained three incorrect counts that disappeared when the inverse edit removed the summary. Both reviewers independently identified the three errors when given the forward document and asked to recount it. [Chess results](official-benchmark/) · [Review packets and replies](examples/chess-crosscheck/) · [20-edit relay](benchmark/results/)
 
 ## Install in Claude Code

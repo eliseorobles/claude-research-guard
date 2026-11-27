@@ -1,0 +1,2 @@
+-r ../official-benchmark/requirements.txt
+PyYAML==6.0.4

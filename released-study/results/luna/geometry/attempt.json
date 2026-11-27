@@ -1,0 +1,9 @@
+{
+  "provider": "opencode-go",
+  "model": "opencode-go/gpt-6-luna",
+  "reported_model": "gpt-6-luna",
+  "status": "ok",
+  "billing_source": "go",
+  "balance_cost_usd": 0,
+  "duration_seconds": 3.769
+}

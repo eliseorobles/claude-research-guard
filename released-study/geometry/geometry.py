@@ -126,6 +126,14 @@ def main():
     source = args.out / "response.md"
     saved = args.out / "scores.json"
     if args.action == "verify":
+        if (args.out / "prompt.txt").read_bytes() != prompt().encode("utf-8"):
+            cli.exit(1, "Archived geometry prompt differs from the registered task.\n")
+        attempt = json.loads((args.out / "attempt.json").read_bytes())
+        if attempt["status"] != "ok":
+            cli.exit(1, "Missing successful geometry attempt.\n")
+        if attempt["provider"] == "opencode-go" and (
+                attempt.get("billing_source") != "go" or attempt.get("balance_cost_usd") != 0):
+            cli.exit(1, "Incomplete Go billing receipt.\n")
         if json.loads(saved.read_bytes()) != evaluate(source.read_text(encoding="utf-8")):
             cli.exit(1, "Saved scores differ from replay.\n")
         return

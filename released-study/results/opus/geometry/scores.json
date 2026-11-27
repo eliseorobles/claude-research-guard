@@ -1,0 +1,26 @@
+{
+  "guard_reasons": [],
+  "unguarded": {
+    "per_id_iou": {
+      "01": 1.0,
+      "02": 1.0,
+      "03": 1.0,
+      "04": 1.0
+    },
+    "mean_iou": 1.0,
+    "exact_boxes": 4,
+    "complete": true
+  },
+  "guarded": {
+    "per_id_iou": {
+      "01": 1.0,
+      "02": 1.0,
+      "03": 1.0,
+      "04": 1.0
+    },
+    "mean_iou": 1.0,
+    "exact_boxes": 4,
+    "complete": true
+  },
+  "guard_adopted": true
+}

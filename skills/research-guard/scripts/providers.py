@@ -21,6 +21,7 @@ def _codex_command(model, final_file, research):
     command.extend([
         "exec", "--sandbox", "read-only", "--ignore-user-config", "--ignore-rules",
         "--ephemeral", "--skip-git-repo-check", "--json", "-c", 'model_provider="openai"',
+        "-c", 'forced_login_method="chatgpt"',
     ])
     for feature in ("plugins", "hooks", "apps", "shell_tool", "view_image"):
         command.extend(["--disable", feature])

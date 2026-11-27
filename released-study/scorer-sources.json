@@ -1,0 +1,10 @@
+{
+  "chess": {
+    "class": "DomainChess",
+    "sha256": "3186243a247df44d7eb128c6cde252ca81f04c442d69243407ed88f240543333"
+  },
+  "json": {
+    "class": "DomainJSON",
+    "sha256": "3f4ac83dbad7c68efa9b0c410997503fc601da9cb2d6cc64732dac25d8a881fb"
+  }
+}

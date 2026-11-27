@@ -1,0 +1,9 @@
+{
+  "provider": "opencode-go",
+  "model": "opencode-go/kimi-k3.1-pro",
+  "reported_model": "kimi-k3.1-pro",
+  "status": "ok",
+  "billing_source": "go",
+  "balance_cost_usd": 0,
+  "duration_seconds": 5.703
+}

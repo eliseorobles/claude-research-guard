@@ -1,0 +1,6 @@
+{
+  "provider": "agy",
+  "model": "gemini-4-neon-medium",
+  "status": "ok",
+  "duration_seconds": 19.512
+}

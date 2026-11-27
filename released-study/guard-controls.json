@@ -1,0 +1,93 @@
+{
+  "kind": "Deterministic guard controls on synthetic parsed file maps",
+  "model_calls": 0,
+  "cases": [
+    {
+      "sample": "chess5",
+      "change": "Valid imbalance edit",
+      "expected": "accept",
+      "actual": "accept",
+      "reasons": [],
+      "evaluated_invariants": {
+        "pgn_game_headers": true
+      }
+    },
+    {
+      "sample": "chess5",
+      "change": "Change the protected White player",
+      "expected": "reject",
+      "actual": "reject",
+      "reasons": [
+        "invariant_failed"
+      ],
+      "evaluated_invariants": {
+        "pgn_game_headers": false
+      }
+    },
+    {
+      "sample": "chess5",
+      "change": "Change the unprotected WhiteElo header",
+      "expected": "accept",
+      "actual": "accept",
+      "reasons": [],
+      "evaluated_invariants": {
+        "pgn_game_headers": true
+      }
+    },
+    {
+      "sample": "json1",
+      "change": "Valid panel split",
+      "expected": "accept",
+      "actual": "accept",
+      "reasons": [],
+      "evaluated_invariants": {
+        "grafana_dashboard_uid": true
+      }
+    },
+    {
+      "sample": "json1",
+      "change": "Change the protected dashboard uid",
+      "expected": "reject",
+      "actual": "reject",
+      "reasons": [
+        "invariant_failed"
+      ],
+      "evaluated_invariants": {
+        "grafana_dashboard_uid": false
+      }
+    },
+    {
+      "sample": "json1",
+      "change": "Rename a required panel file",
+      "expected": "reject",
+      "actual": "reject",
+      "reasons": [
+        "missing_target",
+        "unexpected_output"
+      ],
+      "evaluated_invariants": {
+        "grafana_dashboard_uid": true
+      }
+    },
+    {
+      "sample": "json1",
+      "change": "Drop the unprotected dashboard title",
+      "expected": "accept",
+      "actual": "accept",
+      "reasons": [],
+      "evaluated_invariants": {
+        "grafana_dashboard_uid": true
+      }
+    },
+    {
+      "sample": "json1",
+      "change": "Corrupt the nested panel unit",
+      "expected": "accept",
+      "actual": "accept",
+      "reasons": [],
+      "evaluated_invariants": {
+        "grafana_dashboard_uid": true
+      }
+    }
+  ]
+}

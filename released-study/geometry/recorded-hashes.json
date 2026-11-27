@@ -1,0 +1,27 @@
+{
+  "agy": {
+    "attempt.json": "32ca0afac7d5056951b55fea4ff21a29855a229846739d88e34340c4f2871bd6",
+    "prompt.txt": "ec100c047f4be7b6c994c7f3f483ce04bc3e79cd61e726d45e01b5341533e643",
+    "response.md": "2573cf2960a636f681b653b3b33850a4a51241ede06016845087d3d079db4236"
+  },
+  "kimi": {
+    "attempt.json": "df33ff90c53a71cc01358942df48b8c0107d3eae67203640a2f94204d6e6a61c",
+    "prompt.txt": "ec100c047f4be7b6c994c7f3f483ce04bc3e79cd61e726d45e01b5341533e643",
+    "response.md": "a4facf931ab4d724d7321937b3107efba09786565a0461d580ca555e4636d76d"
+  },
+  "qwen": {
+    "attempt.json": "e24e933079b308eb534da5ca30e16ef2ae9ba343232233714c0a04b62fe39343",
+    "prompt.txt": "ec100c047f4be7b6c994c7f3f483ce04bc3e79cd61e726d45e01b5341533e643",
+    "response.md": "524ec039b4d3b1b5836838a5c6c23a5b5ff124c40f1b5ef7371878579dcde5b2"
+  },
+  "opus": {
+    "attempt.json": "1a14f5cd232f33f8d5951f49f4473f4d27183787cd93fa0a549fa48de7e9925c",
+    "prompt.txt": "ec100c047f4be7b6c994c7f3f483ce04bc3e79cd61e726d45e01b5341533e643",
+    "response.md": "cc3f7de636682892a87e45a3fe8643c6e41cc305236d4cb0e8068b5888a6d801"
+  },
+  "luna": {
+    "attempt.json": "abe3d4d94816ccce91d8b1952b909eabe6781b32cf7992f2b7a0613baa654504",
+    "prompt.txt": "ec100c047f4be7b6c994c7f3f483ce04bc3e79cd61e726d45e01b5341533e643",
+    "response.md": "a4facf931ab4d724d7321937b3107efba09786565a0461d580ca555e4636d76d"
+  }
+}

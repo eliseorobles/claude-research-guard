@@ -1,0 +1,6 @@
+{
+  "provider": "agy",
+  "model": "claude-opus-5-5-medium",
+  "status": "ok",
+  "duration_seconds": 7.586
+}

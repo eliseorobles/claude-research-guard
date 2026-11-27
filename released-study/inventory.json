@@ -1,0 +1,1464 @@
+{
+  "data_revision": "9d325644687cc69533f8070e4decfc9cbf057b12",
+  "data_sha256": "5618f5ab6394e1d2befde3bc8dd50e247bbc872472999eafd9f075c734b488d4",
+  "code_revision": "b896b804fdd29032f04aacc519c5cfa66e34226d",
+  "released_environments": 234,
+  "paper_environments": 310,
+  "domains": {
+    "accounting": 6,
+    "audiosyn": 2,
+    "calendar": 2,
+    "chess": 5,
+    "circuit": 4,
+    "crystal": 3,
+    "dbschema": 6,
+    "dns": 2,
+    "docker": 6,
+    "earncall": 6,
+    "edifact": 4,
+    "emails": 2,
+    "filesystem": 6,
+    "fonteng": 6,
+    "foodmenu": 6,
+    "genealogy": 2,
+    "geodata": 3,
+    "geotrack": 6,
+    "graphviz": 5,
+    "hamradio": 5,
+    "infra": 6,
+    "jobboard": 6,
+    "json": 6,
+    "landmarks": 6,
+    "latex": 6,
+    "libcatalog": 4,
+    "makefile": 5,
+    "malware": 6,
+    "mathlean": 6,
+    "molecule": 6,
+    "musicsheet": 6,
+    "obj3d": 6,
+    "protein": 6,
+    "python": 7,
+    "quantum": 6,
+    "recipe": 1,
+    "robotics": 3,
+    "satellite": 6,
+    "screenplay": 6,
+    "slides": 1,
+    "spreadsheet": 6,
+    "starcatalog": 6,
+    "subtitles": 5,
+    "transit": 4,
+    "translation": 6,
+    "treebank": 6,
+    "vector": 3,
+    "weather": 6
+  },
+  "edit_pairs": 1629,
+  "samples": [
+    {
+      "id": "accounting1",
+      "domain": "accounting",
+      "edit_pairs": 10,
+      "enrolled": false
+    },
+    {
+      "id": "accounting2",
+      "domain": "accounting",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "accounting3",
+      "domain": "accounting",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "accounting4",
+      "domain": "accounting",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "accounting5",
+      "domain": "accounting",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "accounting6",
+      "domain": "accounting",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "audiosyn1",
+      "domain": "audiosyn",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "audiosyn4",
+      "domain": "audiosyn",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "calendar1",
+      "domain": "calendar",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "calendar5",
+      "domain": "calendar",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "chess2",
+      "domain": "chess",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "chess3",
+      "domain": "chess",
+      "edit_pairs": 10,
+      "enrolled": false
+    },
+    {
+      "id": "chess4",
+      "domain": "chess",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "chess5",
+      "domain": "chess",
+      "edit_pairs": 8,
+      "enrolled": true
+    },
+    {
+      "id": "chess6",
+      "domain": "chess",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "circuit1",
+      "domain": "circuit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "circuit2",
+      "domain": "circuit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "circuit4",
+      "domain": "circuit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "circuit5",
+      "domain": "circuit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "crystal1",
+      "domain": "crystal",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "crystal4",
+      "domain": "crystal",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "crystal6",
+      "domain": "crystal",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "dbschema1",
+      "domain": "dbschema",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "dbschema2",
+      "domain": "dbschema",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "dbschema3",
+      "domain": "dbschema",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "dbschema4",
+      "domain": "dbschema",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "dbschema5",
+      "domain": "dbschema",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "dbschema6",
+      "domain": "dbschema",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "dns1",
+      "domain": "dns",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "dns3",
+      "domain": "dns",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "docker1",
+      "domain": "docker",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "docker2",
+      "domain": "docker",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "docker3",
+      "domain": "docker",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "docker4",
+      "domain": "docker",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "docker5",
+      "domain": "docker",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "docker6",
+      "domain": "docker",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "earncall1",
+      "domain": "earncall",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "earncall2",
+      "domain": "earncall",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "earncall3",
+      "domain": "earncall",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "earncall4",
+      "domain": "earncall",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "earncall5",
+      "domain": "earncall",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "earncall6",
+      "domain": "earncall",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "edifact1",
+      "domain": "edifact",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "edifact2",
+      "domain": "edifact",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "edifact3",
+      "domain": "edifact",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "edifact6",
+      "domain": "edifact",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "emails5",
+      "domain": "emails",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "emails6",
+      "domain": "emails",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "filesystem1",
+      "domain": "filesystem",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "filesystem2",
+      "domain": "filesystem",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "filesystem3",
+      "domain": "filesystem",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "filesystem4",
+      "domain": "filesystem",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "filesystem5",
+      "domain": "filesystem",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "filesystem6",
+      "domain": "filesystem",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "fonteng1",
+      "domain": "fonteng",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "fonteng2",
+      "domain": "fonteng",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "fonteng3",
+      "domain": "fonteng",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "fonteng4",
+      "domain": "fonteng",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "fonteng5",
+      "domain": "fonteng",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "fonteng6",
+      "domain": "fonteng",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "foodmenu1",
+      "domain": "foodmenu",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "foodmenu2",
+      "domain": "foodmenu",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "foodmenu3",
+      "domain": "foodmenu",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "foodmenu4",
+      "domain": "foodmenu",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "foodmenu5",
+      "domain": "foodmenu",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "foodmenu6",
+      "domain": "foodmenu",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "genealogy5",
+      "domain": "genealogy",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "genealogy6",
+      "domain": "genealogy",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geodata1",
+      "domain": "geodata",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geodata2",
+      "domain": "geodata",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geodata4",
+      "domain": "geodata",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geotrack1",
+      "domain": "geotrack",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geotrack2",
+      "domain": "geotrack",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geotrack3",
+      "domain": "geotrack",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geotrack4",
+      "domain": "geotrack",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geotrack5",
+      "domain": "geotrack",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "geotrack6",
+      "domain": "geotrack",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "graphviz1",
+      "domain": "graphviz",
+      "edit_pairs": 11,
+      "enrolled": false
+    },
+    {
+      "id": "graphviz3",
+      "domain": "graphviz",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "graphviz4",
+      "domain": "graphviz",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "graphviz5",
+      "domain": "graphviz",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "graphviz6",
+      "domain": "graphviz",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "hamradio1",
+      "domain": "hamradio",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "hamradio2",
+      "domain": "hamradio",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "hamradio3",
+      "domain": "hamradio",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "hamradio5",
+      "domain": "hamradio",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "hamradio6",
+      "domain": "hamradio",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "infra1",
+      "domain": "infra",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "infra2",
+      "domain": "infra",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "infra3",
+      "domain": "infra",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "infra4",
+      "domain": "infra",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "infra5",
+      "domain": "infra",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "infra6",
+      "domain": "infra",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "jobboard1",
+      "domain": "jobboard",
+      "edit_pairs": 10,
+      "enrolled": false
+    },
+    {
+      "id": "jobboard2",
+      "domain": "jobboard",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "jobboard3",
+      "domain": "jobboard",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "jobboard4",
+      "domain": "jobboard",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "jobboard5",
+      "domain": "jobboard",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "jobboard6",
+      "domain": "jobboard",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "json1",
+      "domain": "json",
+      "edit_pairs": 10,
+      "enrolled": true
+    },
+    {
+      "id": "json2",
+      "domain": "json",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "json3",
+      "domain": "json",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "json4",
+      "domain": "json",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "json5",
+      "domain": "json",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "json6",
+      "domain": "json",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "landmarks1",
+      "domain": "landmarks",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "landmarks2",
+      "domain": "landmarks",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "landmarks3",
+      "domain": "landmarks",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "landmarks4",
+      "domain": "landmarks",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "landmarks5",
+      "domain": "landmarks",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "landmarks6",
+      "domain": "landmarks",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "latex1",
+      "domain": "latex",
+      "edit_pairs": 5,
+      "enrolled": false
+    },
+    {
+      "id": "latex2",
+      "domain": "latex",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "latex3",
+      "domain": "latex",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "latex4",
+      "domain": "latex",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "latex5",
+      "domain": "latex",
+      "edit_pairs": 10,
+      "enrolled": false
+    },
+    {
+      "id": "latex6",
+      "domain": "latex",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "libcatalog2",
+      "domain": "libcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "libcatalog3",
+      "domain": "libcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "libcatalog5",
+      "domain": "libcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "libcatalog6",
+      "domain": "libcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "makefile1",
+      "domain": "makefile",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "makefile2",
+      "domain": "makefile",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "makefile3",
+      "domain": "makefile",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "makefile4",
+      "domain": "makefile",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "makefile6",
+      "domain": "makefile",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "malware1",
+      "domain": "malware",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "malware2",
+      "domain": "malware",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "malware3",
+      "domain": "malware",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "malware4",
+      "domain": "malware",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "malware5",
+      "domain": "malware",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "malware6",
+      "domain": "malware",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "mathlean1",
+      "domain": "mathlean",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "mathlean2",
+      "domain": "mathlean",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "mathlean3",
+      "domain": "mathlean",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "mathlean4",
+      "domain": "mathlean",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "mathlean5",
+      "domain": "mathlean",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "mathlean6",
+      "domain": "mathlean",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "molecule1",
+      "domain": "molecule",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "molecule2",
+      "domain": "molecule",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "molecule3",
+      "domain": "molecule",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "molecule4",
+      "domain": "molecule",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "molecule5",
+      "domain": "molecule",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "molecule6",
+      "domain": "molecule",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "musicsheet1",
+      "domain": "musicsheet",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "musicsheet2",
+      "domain": "musicsheet",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "musicsheet3",
+      "domain": "musicsheet",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "musicsheet4",
+      "domain": "musicsheet",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "musicsheet5",
+      "domain": "musicsheet",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "musicsheet6",
+      "domain": "musicsheet",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "obj3d1",
+      "domain": "obj3d",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "obj3d2",
+      "domain": "obj3d",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "obj3d3",
+      "domain": "obj3d",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "obj3d4",
+      "domain": "obj3d",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "obj3d5",
+      "domain": "obj3d",
+      "edit_pairs": 5,
+      "enrolled": false
+    },
+    {
+      "id": "obj3d6",
+      "domain": "obj3d",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "protein1",
+      "domain": "protein",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "protein2",
+      "domain": "protein",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "protein3",
+      "domain": "protein",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "protein4",
+      "domain": "protein",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "protein5",
+      "domain": "protein",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "protein6",
+      "domain": "protein",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "python1",
+      "domain": "python",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "python2",
+      "domain": "python",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "python3",
+      "domain": "python",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "python4",
+      "domain": "python",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "python5",
+      "domain": "python",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "python6",
+      "domain": "python",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "python7",
+      "domain": "python",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "quantum1",
+      "domain": "quantum",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "quantum2",
+      "domain": "quantum",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "quantum3",
+      "domain": "quantum",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "quantum4",
+      "domain": "quantum",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "quantum5",
+      "domain": "quantum",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "quantum6",
+      "domain": "quantum",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "recipe1",
+      "domain": "recipe",
+      "edit_pairs": 5,
+      "enrolled": false
+    },
+    {
+      "id": "robotics1",
+      "domain": "robotics",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "robotics2",
+      "domain": "robotics",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "robotics3",
+      "domain": "robotics",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "satellite1",
+      "domain": "satellite",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "satellite2",
+      "domain": "satellite",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "satellite3",
+      "domain": "satellite",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "satellite4",
+      "domain": "satellite",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "satellite5",
+      "domain": "satellite",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "satellite6",
+      "domain": "satellite",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "screenplay1",
+      "domain": "screenplay",
+      "edit_pairs": 4,
+      "enrolled": false
+    },
+    {
+      "id": "screenplay2",
+      "domain": "screenplay",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "screenplay3",
+      "domain": "screenplay",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "screenplay4",
+      "domain": "screenplay",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "screenplay5",
+      "domain": "screenplay",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "screenplay6",
+      "domain": "screenplay",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "slides1",
+      "domain": "slides",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "spreadsheet1",
+      "domain": "spreadsheet",
+      "edit_pairs": 10,
+      "enrolled": false
+    },
+    {
+      "id": "spreadsheet2",
+      "domain": "spreadsheet",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "spreadsheet3",
+      "domain": "spreadsheet",
+      "edit_pairs": 9,
+      "enrolled": false
+    },
+    {
+      "id": "spreadsheet4",
+      "domain": "spreadsheet",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "spreadsheet5",
+      "domain": "spreadsheet",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "spreadsheet6",
+      "domain": "spreadsheet",
+      "edit_pairs": 11,
+      "enrolled": false
+    },
+    {
+      "id": "starcatalog1",
+      "domain": "starcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "starcatalog2",
+      "domain": "starcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "starcatalog3",
+      "domain": "starcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "starcatalog4",
+      "domain": "starcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "starcatalog5",
+      "domain": "starcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "starcatalog6",
+      "domain": "starcatalog",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "subtitles2",
+      "domain": "subtitles",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "subtitles3",
+      "domain": "subtitles",
+      "edit_pairs": 7,
+      "enrolled": false
+    },
+    {
+      "id": "subtitles4",
+      "domain": "subtitles",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "subtitles5",
+      "domain": "subtitles",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "subtitles6",
+      "domain": "subtitles",
+      "edit_pairs": 8,
+      "enrolled": false
+    },
+    {
+      "id": "transit1",
+      "domain": "transit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "transit2",
+      "domain": "transit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "transit3",
+      "domain": "transit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "transit5",
+      "domain": "transit",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "translation1",
+      "domain": "translation",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "translation2",
+      "domain": "translation",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "translation3",
+      "domain": "translation",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "translation4",
+      "domain": "translation",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "translation5",
+      "domain": "translation",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "translation6",
+      "domain": "translation",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "treebank1",
+      "domain": "treebank",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "treebank2",
+      "domain": "treebank",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "treebank3",
+      "domain": "treebank",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "treebank4",
+      "domain": "treebank",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "treebank5",
+      "domain": "treebank",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "treebank6",
+      "domain": "treebank",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "vector2",
+      "domain": "vector",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "vector5",
+      "domain": "vector",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "vector6",
+      "domain": "vector",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "weather1",
+      "domain": "weather",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "weather2",
+      "domain": "weather",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "weather3",
+      "domain": "weather",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "weather4",
+      "domain": "weather",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "weather5",
+      "domain": "weather",
+      "edit_pairs": 6,
+      "enrolled": false
+    },
+    {
+      "id": "weather6",
+      "domain": "weather",
+      "edit_pairs": 6,
+      "enrolled": false
+    }
+  ]
+}

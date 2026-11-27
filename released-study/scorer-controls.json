@@ -1,0 +1,60 @@
+{
+  "upstream_revision": "b896b804fdd29032f04aacc519c5cfa66e34226d",
+  "controls": [
+    {
+      "sample": "chess5",
+      "change": "Retain only the first 12 half-moves.",
+      "pristine": {
+        "status": "ok",
+        "metrics": {
+          "score": 0.9999999999999999,
+          "move_sequence_score": 1.0,
+          "annotation_score": 1.0,
+          "header_score": 1.0,
+          "result_score": 1.0,
+          "ref_move_count": 126,
+          "gen_move_count": 126,
+          "ref_annotation_count": 106,
+          "gen_annotation_count": 106
+        }
+      },
+      "damaged": {
+        "status": "ok",
+        "metrics": {
+          "score": 0.33548810500410176,
+          "move_sequence_score": 0.17391304347826086,
+          "annotation_score": 0.13748974569319114,
+          "header_score": 1.0,
+          "result_score": 1.0,
+          "ref_move_count": 126,
+          "gen_move_count": 12,
+          "ref_annotation_count": 106,
+          "gen_annotation_count": 12
+        }
+      },
+      "passed": true
+    },
+    {
+      "sample": "json1",
+      "change": "Remove the entire panels array of 12 entries.",
+      "pristine": {
+        "status": "ok",
+        "metrics": {
+          "score": 1.0,
+          "exact_match": true
+        }
+      },
+      "damaged": {
+        "status": "ok",
+        "metrics": {
+          "score": 0.6900537634408601,
+          "exact_match": false,
+          "key_coverage": 0.16129032258064516,
+          "value_score": 0.9166666666666666
+        }
+      },
+      "passed": true
+    }
+  ],
+  "passed": true
+}
