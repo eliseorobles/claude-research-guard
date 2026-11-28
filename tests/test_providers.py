@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/research-guard/scripts"))
-from providers import DEFAULT_AGY_MODEL, run_provider
+from providers import DEFAULT_AGY_MODEL, check_text_integrity, run_provider
 
 
 class ProviderTests(unittest.TestCase):
@@ -163,6 +163,24 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertIn("codex", result["error"])
         self.assertIsNone(result["exit_code"])
+
+    def test_rejects_exit_zero_token_degeneration_and_corrupted_output(self):
+        gibberish = " ".join(["wait let me recheck"] * 28)
+        corrupted = "Clean intro\n" + ("\ufffd" * 6) + "\n"
+        runaway = "Result: " + ("tok" * 90)
+        for idx, bad_reply in enumerate((gibberish, corrupted, runaway)):
+            with self.subTest(index=idx):
+                self.cli("codex", (
+                    'print(\'{"type":"turn.completed"}\')\n'
+                    f'Path(args[args.index("--output-last-message") + 1]).write_text({bad_reply!r})\n'
+                ))
+                output = self.out / f"deg-{idx}"
+                output.mkdir()
+                result = run_provider("codex", None, "packet", output, 4)
+                self.assertEqual(result["status"], "error")
+                self.assertIn("degenerated output", result["error"])
+                self.assertFalse((output / "response.md").exists())
+        self.assertIsNone(check_text_integrity("| row | 0 | 0 | 0 |\n" * 15))
 
 
 if __name__ == "__main__":

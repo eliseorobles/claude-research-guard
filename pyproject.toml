@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude-research-guard"
+version = "0.4.0"
+description = "Detect and fix silent ML training sabotage, CLAUDE.md/memory restriction drift, broken evaluation gates, and multi-turn editing regressions with deterministic Python checks and Codex + Gemini cross-model audits."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+authors = [{name = "Eliseo Robles"}]
+keywords = [
+  "claude-code",
+  "do-not-sabotage",
+  "ml-training-audit",
+  "pytorch-audit",
+  "codex",
+  "gemini",
+  "antigravity",
+  "research-guard",
+  "reproducibility",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/eliseorobles/claude-research-guard"
+Documentation = "https://github.com/eliseorobles/claude-research-guard/blob/main/docs/claude-ml-sabotage-fix.md"
+Repository = "https://github.com/eliseorobles/claude-research-guard"
+Issues = "https://github.com/eliseorobles/claude-research-guard/issues"
+
+[tool.setuptools]
+package-dir = {"" = "skills/research-guard/scripts"}
+py-modules = ["audit", "guard", "preserve", "providers", "dashboard"]
+
+[project.scripts]
+research-guard-audit = "audit:main"
+research-guard = "guard:main"
+research-guard-preserve = "preserve:main"
+research-guard-dashboard = "dashboard:main"

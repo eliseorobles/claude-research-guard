@@ -1,8 +1,12 @@
 {
   "name": "research-guard-tools",
-  "description": "Claude Code tools for independent research and reproducible verification.",
+  "description": "Claude Code skills and zero-dependency CLI checks to detect silent ML training sabotage, policy/memory drift, broken evaluation gates, and multi-turn editing regressions.",
   "owner": {"name": "Eliseo Robles"},
   "plugins": [
-    {"name": "research-guard", "source": ".", "description": "Independent research and preservation checks for Claude Code."}
+    {
+      "name": "research-guard",
+      "source": ".",
+      "description": "ML training & research sabotage auditor (/research-guard:do-not-sabotage), Codex + Gemini cross-checks, and deterministic preservation/recovery."
+    }
   ]
 }

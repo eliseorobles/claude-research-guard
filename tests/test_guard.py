@@ -60,6 +60,8 @@ class PacketTests(unittest.TestCase):
         def reviewer(provider, model, prompt, out, timeout, research):
             if provider == "codex":
                 raise OSError("unavailable")
+            for name in ("stdout.jsonl", "stderr.log", "response.md"):
+                (out / name).write_text(f"{provider} {name}")
             return {"status": "ok"}
 
         status, run_dir = self.run_guard(reviewer)
@@ -69,6 +71,36 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(manifest["providers"]["agy"]["status"], "ok")
         with self.assertRaisesRegex(ValueError, "incomplete"):
             guard.verify(run_dir)
+        self.assertEqual(guard.verify(run_dir, allow_partial=True), 0)
+
+    def test_audit_single_provider_and_duplicate_basename_disambiguation(self):
+        before_dir = self.work / "before"
+        after_dir = self.work / "after"
+        before_dir.mkdir()
+        after_dir.mkdir()
+        e1 = before_dir / "config.json"
+        e2 = after_dir / "config.json"
+        e1.write_text('{"resolution": 1024}\n')
+        e2.write_text('{"resolution": 512}\n')
+        self.args.command = "audit"
+        self.args.provider = "agy"
+        self.args.evidence = [e1, e2]
+
+        calls = []
+
+        def reviewer(provider, model, prompt, out, timeout, research):
+            calls.append((provider, prompt, research))
+            for name in ("stdout.jsonl", "stderr.log", "response.md"):
+                (out / name).write_text(f"{provider} {name}")
+            return {"status": "ok"}
+
+        status, run_dir = self.run_guard(reviewer)
+        self.assertEqual(status, 0)
+        self.assertEqual([c[0] for c in calls], ["agy"])
+        self.assertFalse(calls[0][2])
+        packet = json.loads(calls[0][1].split("\n\n", 1)[1])
+        self.assertEqual([item["name"] for item in packet], ["brief.md", "before/config.json", "after/config.json"])
+        self.assertEqual(guard.verify(run_dir), 0)
 
     def test_prepare_only_is_local_and_packet_verifies(self):
         self.args.prepare_only = True

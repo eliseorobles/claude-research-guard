@@ -1,8 +1,19 @@
 {
   "name": "research-guard",
-  "version": "0.3.0",
-  "description": "Delegate research and review from Claude Code and verify that protected data survives edits.",
+  "version": "0.4.0",
+  "description": "Audit ML training loops, CLAUDE.md/memory rules, and evaluation gates for silent sabotage or drift; cross-check edits with Codex and Gemini (Antigravity); and verify protected data locally.",
   "license": "MIT",
   "author": {"name": "Eliseo Robles"},
-  "repository": "https://github.com/eliseorobles/claude-research-guard"
+  "repository": "https://github.com/eliseorobles/claude-research-guard",
+  "keywords": [
+    "claude-code",
+    "do-not-sabotage",
+    "ml-training-audit",
+    "research-guard",
+    "codex",
+    "gemini",
+    "antigravity",
+    "reproducibility",
+    "cross-model-verification"
+  ]
 }

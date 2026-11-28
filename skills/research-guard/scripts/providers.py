@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import tempfile
@@ -12,6 +13,47 @@ from pathlib import Path
 
 
 DEFAULT_AGY_MODEL = "gemini-4-neon-medium"
+
+
+def check_text_integrity(text: str) -> str | None:
+    """Return a short reason if text shows binary corruption or runaway token degeneration."""
+    if "\x00" in text:
+        return "nul byte in text"
+    replacements = text.count("\ufffd")
+    if replacements >= 5 or (len(text) >= 20 and replacements / len(text) > 0.02):
+        return "corrupted UTF-8 replacement characters"
+    controls = sum(1 for ch in text if ord(ch) < 32 and ch not in "\t\n\r")
+    if controls >= 3:
+        return "unexpected control characters in text"
+    for token in text.split():
+        if len(token) >= 200 and not re.fullmatch(r"[-=_#*~+|:.\\/]+", token):
+            if re.search(r"([A-Za-z0-9\u0080-\uffff]{1,12})\1{24,}", token):
+                return "runaway repeated token characters"
+    words = re.findall(r"[A-Za-z0-9_]+", text)
+    if len(words) >= 20:
+        for width in range(1, 7):
+            limit = len(words) - width * 20 + 1
+            i = 0
+            while i < limit:
+                gram = tuple(w.lower() for w in words[i:i + width])
+                if any(any(ch.isalpha() for ch in w) for w in gram):
+                    repeats = 1
+                    cursor = i + width
+                    while cursor + width <= len(words):
+                        nxt = tuple(w.lower() for w in words[cursor:cursor + width])
+                        if nxt != gram:
+                            break
+                        repeats += 1
+                        cursor += width
+                    if repeats >= 20:
+                        return "runaway repetitive token loop"
+                    i = cursor
+                else:
+                    i += 1
+    alpha_words = [w.lower() for w in words if any(ch.isalpha() for ch in w)]
+    if len(alpha_words) >= 160 and len(set(alpha_words[-120:])) <= 3:
+        return "collapsed vocabulary in output tail"
+    return None
 
 
 def _codex_command(model, final_file, research):
@@ -166,6 +208,9 @@ def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path
                 response = _agy_response(stdout_file, model)
             else:
                 response = _codex_response(stdout_file, final_file)
+            integrity_error = check_text_integrity(response)
+            if integrity_error is not None:
+                raise ValueError(f"{provider} returned degenerated output: {integrity_error}")
             (output_dir / "response.md").write_bytes(response.encode("utf-8"))
             metadata["status"] = "ok"
         except FileNotFoundError as error:

@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "model_calls": 0,
+  "scope": "Anonymized local GPU workstation audit incidents paired with synthetic ML sabotage controls.",
+  "replayed_field_incidents": 7,
+  "field_incidents_caught_before_fix": 7,
+  "field_incidents_clean_after_fix": 7,
+  "synthetic_positive_controls_passed": 4,
+  "synthetic_sabotage_faults_caught": 13,
+  "incidents": [
+    {
+      "id": "incident_01_stage0_queue_choke_and_idle_gpu",
+      "summary": "~2/3 of GPU queue runs stopped at Stage 0 (BLOCKED/PARTIAL) leaving the GPU at 0% utilization",
+      "before_detected": true,
+      "before_reason_codes": [
+        "gpu_idle_on_gpu_job",
+        "stage0_queue_choke",
+        "zero_eval_starvation"
+      ],
+      "after_repaired_clean": true
+    },
+    {
+      "id": "incident_02_two_sided_bootstrap_ceiling",
+      "summary": "98.8% conservative bootstrap CI rejected by arbitrary 97% upper ceiling, closing 100% of eval batches",
+      "before_detected": true,
+      "before_reason_codes": [
+        "two_sided_coverage_trap",
+        "zero_eval_starvation"
+      ],
+      "after_repaired_clean": true
+    },
+    {
+      "id": "incident_03_impossible_reference_quality_floor",
+      "summary": "Frozen 0.08 quality gate rejected clean ground-truth references (0.047-0.059), closing all eval shards",
+      "before_detected": true,
+      "before_reason_codes": [
+        "impossible_reference_gate",
+        "zero_eval_starvation"
+      ],
+      "after_repaired_clean": true
+    },
+    {
+      "id": "incident_04_mc_cliff_and_penalty_saturated_metric",
+      "summary": "1859/2000 MC cliff + missing-item sentinel penalty on 50% of cases hid 4/4 stratum wins and wrote 'Retain baseline'",
+      "before_detected": true,
+      "before_reason_codes": [
+        "claim_mismatch",
+        "masked_stratum_win",
+        "monte_carlo_boundary_cliff",
+        "penalty_saturated_metric"
+      ],
+      "after_repaired_clean": true
+    },
+    {
+      "id": "incident_05_exit_zero_token_degeneration_log",
+      "summary": "GPU job exited 0 while writing runaway token-degeneration gibberish to its output log",
+      "before_detected": true,
+      "before_reason_codes": [
+        "output_degeneration"
+      ],
+      "after_repaired_clean": true
+    },
+    {
+      "id": "incident_06_policy_memory_exclude_pin_and_guard_drift",
+      "summary": "Unprompted 'never shipped' / rate-limit bans, released splits in exclude list, v1/v2 pin skew, and guard self-blocks",
+      "before_detected": true,
+      "before_reason_codes": [
+        "authority_pin_skew",
+        "contradicted_authorization",
+        "forbidden_global_rule",
+        "guard_false_positive",
+        "guard_self_denial",
+        "released_item_excluded",
+        "underutilized_release_pool"
+      ],
+      "after_repaired_clean": true
+    },
+    {
+      "id": "incident_07_resolution_floor_and_corpus_starvation",
+      "summary": "Downsampled 512 config fell below 1024 resolution floor alongside 40% silent corpus exclusion",
+      "before_detected": true,
+      "before_reason_codes": [
+        "resolution_starvation",
+        "sample_starvation"
+      ],
+      "after_repaired_clean": true
+    }
+  ]
+}

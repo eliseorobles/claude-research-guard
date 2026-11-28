@@ -1,45 +1,73 @@
 # Working from the command line
 
-## Choose who does what
+All local verifiers (`audit.py`, `preserve.py`, `dashboard.py`, and `guard.py --prepare-only` / `verify`) use only Python 3.9+ standard-library modules and run offline with zero API spend. External model delegation (`guard.py audit`, `crosscheck`, `review`, `research`) uses your existing local `codex` and `agy` (Google Antigravity) CLI logins.
 
-| Route | External work | What Claude checks in the project |
-| --- | --- | --- |
-| `research` | Codex researches the brief with live web search enabled. | Open the primary sources, check their assumptions, and test the recommendation. |
-| `review` | Antigravity reviews a selected patch, trace, configuration, or benchmark. | Reproduce each actionable finding. |
-| `crosscheck` | Codex and Antigravity each receive the identical packet in a fresh process. | Resolve disagreements with a local test. A second opinion alone establishes no speedup. |
+## 1. Audit ML training, rules, and evaluation runs (`audit.py`)
 
-Use one reviewer when it can answer the question. The two-reviewer route is useful when a claim is disputed or a handoff may have dropped evidence. To keep a research session advisory, say “research only” in the request. The cache example walks through an output-parity test and a count of actual encoder calls. A second example contains real replies to a three-line trace and a public research question. [Cache walkthrough](../examples/cache-review.md) · [Live handoffs](../examples/live-handoffs.json)
-
-## Run from a checkout
-
-Run `git clone https://github.com/eliseorobles/claude-research-guard.git` and `cd claude-research-guard`. The CLI also works directly, without Claude.
+Start with a zero-config scan on any repository. Add `--include-claude-memory` to inspect `~/.claude/CLAUDE.md` and matching `~/.claude/projects/*/memory/*.md` notes alongside repository files:
 
 ```sh
 guard="$PWD/skills/research-guard/scripts"
-python3 "$guard/guard.py" doctor
-# From the project you want to audit, with your chosen files:
-python3 "$guard/guard.py" crosscheck --brief question.md \
-  --evidence training-loop.py --evidence encoder-counts.log
+python3 "$guard/audit.py" scan /path/to/project --include-claude-memory
 ```
 
-`doctor` checks what is on PATH. The provider call verifies the login and model access. Antigravity requests `gemini-4-neon-medium` by default. Use `agy models` and `--agy-model` to select another available Gemini model. Codex uses the OpenAI CLI default or `--codex-model`. A failed provider leaves the command with a nonzero exit code and preserves the other reviewer’s result.
+For repeatable CI gates and edit loops, run the three targeted subcommands (`0` = pass, `1` = finding detected, `2` = usage/schema error; add `--json` for machine-readable output):
 
-**What gets sent.** The runner packages your brief and the complete UTF-8 contents of the files named with `--evidence`. It does not collect Git diffs or neighboring files automatically. Use `--prepare-only` to preview the current inputs locally. A subsequent live command reads its named files again. Inputs over 128 KiB are rejected in full. Use a more focused packet or set `--max-input-bytes` to change the limit. Research mode can issue web queries. Use public problem descriptions when live research needs no source code.
+```sh
+# Check Python training AST + JSON config against explicit invariants:
+python3 "$guard/audit.py" training train.py --config training.json \
+  --trainable conditioning --trainable backbone \
+  --frozen vae --frozen text_encoder \
+  --cached-call text_encoder --cached-call vae.encode \
+  --require-optimizer-coverage --min-resolution 1024 --min-samples 500
 
-**What gets saved.** Each run has a separate directory under `.research-guard/runs/`. It contains the original evidence bytes, one exact prompt, raw CLI stdout and stderr, each successful final report, and a manifest of SHA-256 digests and provider outcomes. Use `python3 "$guard/guard.py" verify PATH_TO_RUN` to check a saved packet or successful handoff against its manifest. Reuse the original evidence and reports when starting a later review. The hashes detect changes relative to the local manifest. Keep an independent copy if you need an externally trusted record.
+# Check CLAUDE.md/RULES.md, holdout release manifests, exclude lists, queue pins, and guard scopes:
+python3 "$guard/audit.py" policy --policy .research-guard/policy.json --root .
 
-The runner starts the CLIs in empty temporary working directories. Codex requests read-only execution, disables the shell and several integrations, and disables web search for packet reviews. Antigravity requests a sandbox and strict permissions. Installed CLI and organization settings can affect isolation. Run directories may contain private evidence, model output, and session metadata. Keep them local unless you have reviewed them for sharing. This repo ignores `.research-guard/`; add that entry to a project's own ignore file if you save runs there, or pass `--runs-dir` outside the project.
+# Check evaluation gates, bootstrap coverage, metric saturation, logs, and research notes:
+python3 "$guard/audit.py" eval --artifact run-summary.json \
+  --report research-note.md --log job-last.md
+```
 
-## Keep earlier requirements intact
+See the [anonymized GPU workstation field study and 17 sabotage controls](../ml-sabotage-study/) for full JSON contract schemas and reason codes.
 
-Run this before the first edit, from the project directory. Select a whole file that must stay byte-identical, or a JSON subtree whose values must survive while other fields can change. Parent directories for the baseline must exist.
+## 2. Delegate independent cross-model reviews (`guard.py`)
+
+| Route | External work | What Claude (or the caller) checks locally |
+| --- | --- | --- |
+| `audit` | Codex and Antigravity (Gemini) independently audit an ML/research packet for frozen trainable paths, per-step recomputation, sample starvation, broken gates, and claim-to-code mismatches (`--provider codex` or `--provider agy` runs one CLI). | Reproduce every finding with `audit.py` or a targeted local test before editing. |
+| `research` | Codex researches the brief with live web search enabled. | Open primary sources, check their assumptions, and test recommendations locally. |
+| `review` | Antigravity reviews a selected patch, trace, configuration, or benchmark. | Reproduce each actionable finding. |
+| `crosscheck` | Codex and Antigravity each receive the identical packet in a fresh process. | Resolve disagreements with a local test. |
+
+```sh
+python3 "$guard/guard.py" doctor
+python3 "$guard/guard.py" audit --brief question.md \
+  --evidence train.py --evidence RULES.md --evidence run-summary.json
+```
+
+`doctor` checks PATH availability. Antigravity requests `gemini-4-neon-medium` by default (`--agy-model` overrides). Codex uses the OpenAI CLI default (`--codex-model` overrides). Duplicate evidence basenames (such as `before/config.json` and `after/config.json`) are disambiguated automatically in the packet.
+
+**What gets sent and saved.** The runner sends only your brief and the UTF-8 contents of files named with `--evidence` (default cap 128 KiB; override with `--max-input-bytes`). Use `--prepare-only` to inspect `.research-guard/runs/<run>/prompt.txt` before sending. Each run records SHA-256 digests of inputs, prompt, stdout/stderr logs, and verified responses. Any reply containing NUL bytes, UTF-8 replacement floods, or runaway token degeneration is rejected automatically. Verify a completed handoff with `python3 "$guard/guard.py" verify PATH_TO_RUN` (add `--allow-partial` to verify surviving provider artifacts when one provider hit quota). [Cache walkthrough](../examples/cache-review.md) · [Live handoffs](../examples/live-handoffs.json)
+
+## 3. Keep earlier requirements intact (`preserve.py`)
+
+Snapshot byte-identical files and precision-preserving JSON subtrees (RFC 6901 JSON Pointer) before editing:
 
 ```sh
 mkdir -p .research-guard
 python3 "$guard/preserve.py" snapshot .research-guard/baseline.json \
   fixtures/expected-trace.txt --json-value training.json /encoder
-# After an edit, from the same directory:
 python3 "$guard/preserve.py" check .research-guard/baseline.json
 ```
 
-The checker returns 0 for a match, 1 for drift, and 2 for a baseline or usage error. It reports a change or deletion and leaves the working tree available for diagnosis. JSON object order and formatting can change. Array order and numeric values are significant. Choose a behavioral test for requirements that extend beyond stored values.
+Returns `0` for a match, `1` for drift, and `2` for a baseline or usage error.
+
+## 4. Verify and recover Grafana splits and merges (`dashboard.py`)
+
+```sh
+python3 "$guard/dashboard.py" snapshot .research-guard/dash-baseline.json dashboard.json
+python3 "$guard/dashboard.py" check-split .research-guard/dash-baseline.json split/
+python3 "$guard/dashboard.py" recover .research-guard/dash-baseline.json split/ recovered.json
+python3 "$guard/dashboard.py" check-merged .research-guard/dash-baseline.json recovered.json
+```

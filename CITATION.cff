@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "Claude Research Guard: Deterministic ML Sabotage Auditing, Multi-Model Verification, and Artifact Recovery"
+message: "If you use Claude Research Guard or its reproducible evaluation studies, please cite this repository."
+type: software
+authors:
+  - family-names: Robles
+    given-names: Eliseo
+repository-code: "https://github.com/eliseorobles/claude-research-guard"
+url: "https://github.com/eliseorobles/claude-research-guard"
+license: MIT
+version: 0.4.0
+date-released: "2026-11-28"
+keywords:
+  - claude-code
+  - do-not-sabotage
+  - ml-training-audit
+  - cross-model-verification
+  - codex
+  - gemini
+  - antigravity
+  - reproducibility
