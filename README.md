@@ -145,3 +145,7 @@ In our workstation audit, roughly two-thirds of queued runs stopped before GPU e
 ---
 
 The project code is MIT-licensed. Benchmark inputs and derived files carry their upstream terms. [Project license](LICENSE) · [Data and evaluator licenses](released-study/SOURCES.md)
+
+---
+
+Built by [Eliseo Robles](https://eliseorobles.com), CTO of [NurivaTech](https://nurivatech.ai). More open-source projects at [eliseorobles.github.io](https://eliseorobles.github.io).
