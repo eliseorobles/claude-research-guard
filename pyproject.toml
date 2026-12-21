@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "claude-research-guard"
-version = "0.4.0"
+version = "0.5.0"
 description = "Detect and fix silent ML training sabotage, CLAUDE.md/memory restriction drift, broken evaluation gates, and multi-turn editing regressions with deterministic Python checks and Codex + Gemini cross-model audits."
 readme = "README.md"
 license = {text = "MIT"}
@@ -31,10 +31,11 @@ Issues = "https://github.com/eliseorobles/claude-research-guard/issues"
 
 [tool.setuptools]
 package-dir = {"" = "skills/research-guard/scripts"}
-py-modules = ["audit", "guard", "preserve", "providers", "dashboard"]
+py-modules = ["audit", "canary", "canary_runner", "dashboard", "diffcheck", "guard", "hook", "preserve", "providers"]
 
 [project.scripts]
 research-guard-audit = "audit:main"
 research-guard = "guard:main"
+research-guard-canary = "canary:main"
 research-guard-preserve = "preserve:main"
 research-guard-dashboard = "dashboard:main"

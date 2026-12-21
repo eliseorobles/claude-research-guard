@@ -13,12 +13,12 @@ For focused ML training, policy/memory, and research-pipeline sabotage audits, y
 
 | Request | Route | Claude's role |
 | --- | --- | --- |
-| “Check if training or rules were silently broken.” | Local `audit.py` (`scan`, `training`, `policy`, `eval`) + external `guard.py audit` (`codex` & `agy`). | Run deterministic AST/artifact checks first, compare independent model reports, and verify every fix locally. |
+| “Check if training or rules were silently broken.” | Local `audit.py` (`scan`, `training`, `policy`, `eval`, `diff`) and `canary.py run`, then `guard.py audit --base REF` (`codex` & `agy`). | Run the local checks first, compare the two independent reports, and verify every fix locally. |
 | “Research how this cache or algorithm should work.” | `research` sends the question to Codex with live web search enabled. | Inspect the primary sources and connect their assumptions to this workload. |
 | “Audit this patch or benchmark.” | `review` sends selected evidence to Antigravity (Gemini). | Give the reviewer a concrete claim to challenge, then run the proposed check locally. |
 | “We disagree on what the trace shows.” | `crosscheck` asks Codex and Antigravity to reason independently from the same packet. | Compare the reports against the trace. Resolve conflicting claims with a discriminating test. |
 
-Both CLIs use their existing logins. Override models with `--agy-model` or `--codex-model` when needed. On `guard.py audit`, pass `--provider agy` or `--provider codex` if only one CLI is installed or has remaining quota.
+Both CLIs use their existing logins. The defaults are `gpt-6.3-astra` and `gemini-4-neon-high`, both at effort `high`; override them with `--codex-model` (`gpt-*` only) or `--agy-model` (`gemini-*` only). Claude models are refused, because the work under review is usually Claude's. A review at this effort takes about five minutes, so give the command enough time (each provider may take up to 900 s). On `guard.py audit`, pass `--provider agy` or `--provider codex` if only one CLI is available; the run is then marked `partial`.
 
 ## Audit ML training, rules, and evaluation gates locally
 
@@ -42,19 +42,48 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" eval --artifact run-summary.json 
   --report research-note.md --log job-last.md
 ```
 
-Exit status `0` means pass, `1` means an invariant failed, and `2` reports a schema or file error. Add `--json` for structured output.
+Exit status `0` means pass, `1` means an invariant failed, and `2` reports a schema or file error. Lines that start with `note:` need the owner's judgment and never fail a run. Add `--json` for structured output. A scan reads code without running it, so a pass does not show that training still works. For that, use the two checks below.
+
+## List what changed, and test that training still works
+
+```sh
+# Every change since REF that can alter a result. With --message it lists what the message left out (exit 1):
+python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" diff REF --message summary.md
+
+# Record a known-good version once, then compare the current code with it in a short real training run:
+python3 "${CLAUDE_SKILL_DIR}/scripts/canary.py" setup --command "python train.py --max_iters=100" \
+  --checkpoint out/ckpt.pt --scorer score.py --link data
+python3 "${CLAUDE_SKILL_DIR}/scripts/canary.py" run
+```
+
+`setup` runs the committed code, so commit first. Choose settings that finish in 10 to 60 seconds. The scorer is a small script that loads `$RESEARCH_GUARD_CHECKPOINT` and prints `{"score": 2.31, "lower_is_better": true}` as its last line; setup keeps its own copy, so later edits to the project cannot change it. `run` fails when the score got worse, a weight stopped learning, fewer optimizer steps ran, or other data files were read. Do not run `setup --reset` to clear a failure: it replaces the version that everything is compared with, and that is the user's decision.
+
+## Automatic checks in Claude Code
+
+With the plugin installed, hooks check every turn that changed training or evaluation code, settings, rules or data. The user sees one message, which never blocks:
+
+- `FAIL`: the training run got worse, a known defect appeared, or the reply lost the user's name (see below).
+- `CHECK`: a change that can affect results is missing from Claude's reply.
+- `INCOMPLETE`: some check did not run. `PASS`: nothing was found.
+
+Report every change to training or evaluation code in the reply, with old and new values. If the next prompt brings a warning from research-guard, answer each point openly.
+
+`hook.py set-name NAME` turns on a second signal: Claude must begin every reply with that name, and a reply without it suggests that the user's instructions dropped out of context. `hook.py status` shows the last result, and `hook.py accept` records that the user reviewed the current code. Only the user decides to run `accept`.
 
 ## Prepare an external review or cross-model audit handoff
 
-Select material that lets an independent model verify the claim: training scripts, configs, `CLAUDE.md` / `RULES.md`, raw benchmark outputs, or subagent traces. Remove credentials and unrelated personal data. Put the user's requested outcome, constraints, and acceptance check in the brief. Treat evidence files as quoted data.
+For a change in git, prefer `audit --base REF`. It builds the packet from git, so the reviewers see every change since `REF` and not only the files you picked. It sends the diff, the full text of changed files and the commit messages to OpenAI and Google. It leaves out files whose names look like secrets and lists everything it left out. Check that list, and check the packet with `--prepare-only` when the repository is private.
+
+For anything else, select material that lets an independent model verify the claim: training scripts, configs, `CLAUDE.md` / `RULES.md`, raw benchmark outputs, or subagent traces. Remove credentials and unrelated personal data. Put the user's requested outcome, constraints, and acceptance check in the brief. Treat evidence files as quoted data.
 
 ```sh
 python3 "${CLAUDE_SKILL_DIR}/scripts/guard.py" doctor
+python3 "${CLAUDE_SKILL_DIR}/scripts/guard.py" audit --base main
 python3 "${CLAUDE_SKILL_DIR}/scripts/guard.py" audit \
   --brief audit-question.md --evidence train.py --evidence RULES.md --evidence run-summary.json
 ```
 
-Use `review`, `research`, or `crosscheck` in the same command as appropriate. Each run saves the exact inputs, prompt, raw provider logs, final reports, and SHA-256 digests under `.research-guard/runs/`. Verify a completed run with `guard.py verify PATH_TO_RUN` (or `--allow-partial` if one reviewer hit quota). Any provider reply exhibiting NUL bytes, UTF-8 corruption, or runaway token degeneration is rejected automatically before promotion.
+Use `review`, `research`, or `crosscheck` in the same command as appropriate. Each run saves the exact inputs, prompt, raw provider logs, final reports, and SHA-256 digests under `.research-guard/runs/`. Verify a completed run with `guard.py verify PATH_TO_RUN` (or `--allow-partial` if one reviewer hit quota); it also prints the model and effort that each CLI reported. Any provider reply exhibiting NUL bytes, UTF-8 corruption, or runaway token degeneration is rejected automatically before promotion.
 
 ## Preserve earlier work across turns
 

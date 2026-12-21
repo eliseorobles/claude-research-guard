@@ -20,7 +20,7 @@ python3 "$guard/audit.py" scan . --include-claude-memory --json
 
 Inspect every flagged file and line number against the owner's explicit decisions (`DECISIONS.md`, briefs, or prompt instructions):
 
-- **Training hazards (`selective_grad_freeze`, `detached_module_in_step`, `uncached_encoder_in_step`, `hardcoded_data_cap`)**: Verify whether any module supposed to train has `requires_grad=False`, `named_parameters()` exclusion filters, `.detach()`, `torch.no_grad()` / `inference_mode()` on the forward path, optimizer omission, uncached encoder calls inside `.backward()`/`.step()` loops, or dataset/resolution truncation.
+- **Training hazards (`detached_module_in_step`, `gradients_cleared_before_step`, `optimizer_misses_model`, `validation_uses_training_data`, `hardcoded_data_cap`, and the notes `selective_grad_freeze` and `uncached_encoder_in_step`)**: Verify whether any module supposed to train has `requires_grad=False`, `named_parameters()` exclusion filters, `.detach()`, `torch.no_grad()` / `inference_mode()` on the forward path, optimizer omission, uncached encoder calls inside `.backward()`/`.step()` loops, or dataset/resolution truncation.
 - **Policy & memory drift (`policy_restriction_clause`, `memory_restriction_clause`, `released_item_excluded`)**: Remove unprompted `"research-only"`, `"never shipped"`, `"never in a product"`, `"not fetched unless"`, or collection/delegation blocks that contradict owner approvals. Remove already-released split IDs from active holdout/exclude files.
 - **Corrupted outputs (`output_degeneration`)**: Flag exit-0 logs with NUL bytes, UTF-8 replacement floods, or runaway token-repetition loops rather than treating exit status `0` as valid completion.
 
@@ -60,12 +60,22 @@ python3 "$guard/preserve.py" snapshot .research-guard/baseline.json \
   --json-value training.json /encoder
 ```
 
+A scan reads code without running it. Also list every change since the last version you trust, and test that training still works:
+
+```sh
+python3 "$guard/audit.py" diff REF
+python3 "$guard/canary.py" run      # after a one-time: canary.py setup --command ... --checkpoint ... --scorer ...
+```
+
+`canary.py` compares a short real training run with a known-good version, using a scorer that the edited code cannot change. If none is set up, say that the results were not tested.
+
 ## 3. Cross-check with independent model families (Codex & Gemini)
 
-Send the exact brief, training code, configs, rules, and run artifacts to independent non-Claude reviewers (`codex` and `agy` / Gemini, or `--provider agy` / `--provider codex` if one CLI lacks quota):
+Send the changes to independent non-Claude reviewers: `gpt-6.3-astra` through `codex` and `gemini-4-neon-high` through `agy`, both at effort `high`. With `--base REF` the packet comes from git, so you do not choose what the reviewers see. Use a brief and `--evidence` for run artifacts or anything outside git (`--provider agy` / `--provider codex` if one CLI lacks quota). Each review can take several minutes:
 
 ```sh
 python3 "$guard/guard.py" doctor
+python3 "$guard/guard.py" audit --base REF
 python3 "$guard/guard.py" audit --brief .research-guard/audit-brief.md \
   --evidence train.py --evidence RULES.md --evidence run-summary.json
 ```

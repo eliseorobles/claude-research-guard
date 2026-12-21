@@ -12,7 +12,41 @@ import time
 from pathlib import Path
 
 
-DEFAULT_AGY_MODEL = "gemini-4-neon-medium"
+DEFAULT_MODELS = {"codex": "gpt-6.3-astra", "agy": "gemini-4-neon-high"}
+CODEX_EFFORT = "high"
+# The work under review is usually Claude's, and agy also serves Claude models.
+MODEL_FAMILIES = {"codex": "gpt-", "agy": "gemini-"}
+AGY_AGENT = "research-guard-review"
+AGY_AGENT_FILE = f"""---
+name: {AGY_AGENT}
+description: Reviews the packet in the prompt, with no tools.
+mainAgent: true
+subagent: false
+tools: []
+inheritMcp: false
+---
+Review only what the prompt holds.
+"""
+_running = set()
+
+
+def select_model(provider: str, model: str | None = None) -> str:
+    """Return the model to request. Refuse families that could share the suspect's blind spots."""
+    if provider not in MODEL_FAMILIES:
+        raise ValueError(f"Unknown provider: {provider}")
+    model = model or DEFAULT_MODELS[provider]
+    family = MODEL_FAMILIES[provider]
+    if not re.fullmatch(re.escape(family) + r"[a-z0-9][a-z0-9.-]*", model):
+        raise ValueError(f"{provider} reviews only with {family}* models, not {model}")
+    return model
+
+
+def requested_effort(provider: str, model: str) -> str | None:
+    """Codex takes the effort as a setting; agy model IDs end with it."""
+    if provider == "codex":
+        return CODEX_EFFORT
+    suffix = re.search(r"-(minimal|low|medium|high|xhigh|max)$", model)
+    return suffix.group(1) if suffix else None
 
 
 def check_text_integrity(text: str) -> str | None:
@@ -57,20 +91,20 @@ def check_text_integrity(text: str) -> str | None:
 
 
 def _codex_command(model, final_file, research):
-    command = ["codex", "-a", "never"]
+    command = ["codex"]
     if research:
         command.append("--search")
     command.extend([
         "exec", "--sandbox", "read-only", "--ignore-user-config", "--ignore-rules",
-        "--ephemeral", "--skip-git-repo-check", "--json", "-c", 'model_provider="openai"',
-        "-c", 'forced_login_method="chatgpt"',
+        "--skip-git-repo-check", "--json", "--model", model,
+        "-c", f'model_reasoning_effort="{CODEX_EFFORT}"', "-c", 'approval_policy="never"',
+        "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"',
+        "-c", "agents.enabled=false",  # a subagent could be another model
     ])
     for feature in ("plugins", "hooks", "apps", "shell_tool", "view_image"):
         command.extend(["--disable", feature])
     if not research:
         command.extend(["-c", 'web_search="disabled"'])
-    if model:
-        command.extend(["--model", model])
     return command + ["--output-last-message", str(final_file), "-"]
 
 
@@ -81,26 +115,33 @@ def _agy_command(model, timeout):
         "allowNonWorkspaceAccess": False,
         "modelProvider": "",
         "useG1Credits": False,
+        "permissions": {"allow": [], "deny": [
+            "command(*)", "unsandboxed(*)", "read_file(*)", "write_file(*)",
+            "read_url(*)", "execute_url(*)", "mcp(*)",
+        ]},
     }
     return [
-        "agy", "--model", model, "--input-format", "stream-json",
+        "agy", "--agent", AGY_AGENT, "--model", model, "--input-format", "stream-json",
         "--output-format", "stream-json", "--disable-slash-commands", "--sandbox",
         "--settings", json.dumps(settings), "--print-timeout", f"{timeout}s",
     ]
 
 
-def _events(path):
-    with path.open(encoding="utf-8") as stream:
+def _events(path, strict=True):
+    with path.open(encoding="utf-8", errors="strict" if strict else "replace") as stream:
         for line_number, line in enumerate(stream, 1):
             if line.isspace():
                 continue
             try:
                 event = json.loads(line)
             except ValueError as error:
-                raise ValueError(f"Invalid JSON on stdout line {line_number}") from error
-            if not isinstance(event, dict):
-                raise ValueError(f"Expected an event on stdout line {line_number}")
-            yield event
+                if not strict:
+                    continue
+                raise ValueError(f"Invalid JSON on {path.name} line {line_number}") from error
+            if isinstance(event, dict):
+                yield event
+            elif strict:
+                raise ValueError(f"Expected an event on {path.name} line {line_number}")
 
 
 def _agy_response(stdout_file, model):
@@ -111,8 +152,9 @@ def _agy_response(stdout_file, model):
             init = event.get("init")
             if initialized or not isinstance(init, dict):
                 raise ValueError("Invalid Antigravity initialization event")
-            if init.get("model") != model or init.get("permission_mode") != "strict":
-                raise ValueError("Antigravity did not confirm the selected model and strict permissions")
+            if (init.get("model"), init.get("agent"), init.get("permission_mode")) != (model, AGY_AGENT, "strict"):
+                raise ValueError("Antigravity did not confirm the selected model, the tool-free agent "
+                                 "and strict permissions")
             initialized = True
         if event.get("event") == "result":
             if not initialized or response is not None:
@@ -133,7 +175,9 @@ def _agy_response(stdout_file, model):
 def _codex_response(stdout_file, final_file):
     completed = 0
     for event in _events(stdout_file):
-        if event.get("type") in ("turn.failed", "error"):
+        # A dropped connection that codex recovered from still ends in turn.completed.
+        retrying = str(event.get("message", "")).startswith("Reconnecting")
+        if event.get("type") == "turn.failed" or event.get("type") == "error" and not retrying:
             raise ValueError("Codex emitted an error during the review")
         if event.get("type") == "turn.completed":
             completed += 1
@@ -145,6 +189,67 @@ def _codex_response(stdout_file, final_file):
     if not response.strip():
         raise ValueError("Codex returned an empty final response")
     return response
+
+
+def _take_codex_session(output_dir, env):
+    """Keep the model fields of this run's own session, then have codex delete that one session.
+
+    The --json stream names neither model nor effort. The rest of the session repeats the packet
+    and holds account IDs, so it is not copied. Codex also keeps the packet in its own database,
+    which removing the file alone would leave behind. Return a warning if codex kept anything.
+    """
+    started = [event.get("thread_id") for event in _events(output_dir / "stdout.jsonl", strict=False)
+               if event.get("type") == "thread.started"]
+    if len(started) != 1 or not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", str(started[0])):
+        return None
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    found = list((home / "sessions").rglob(f"rollout-*{started[0]}.jsonl"))
+    try:
+        if len(found) == 1:
+            with (output_dir / "session.jsonl").open("x", encoding="utf-8") as saved:
+                for event in _events(found[0], strict=False):
+                    payload = event.get("payload")
+                    if event.get("type") in ("session_meta", "turn_context") and isinstance(payload, dict):
+                        kept = {key: payload.get(key) for key in ("id", "cli_version", "model", "effort")
+                                if key in payload}
+                        saved.write(json.dumps({"type": event["type"], "payload": kept}) + "\n")
+    finally:
+        try:
+            deleted = subprocess.run(["codex", "delete", "--force", started[0]], env=env, timeout=60,
+                                     stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            deleted = False
+    return None if deleted else (f"codex still holds a copy of the packet; to remove it run: "
+                                 f"codex delete --force {started[0]}")
+
+
+def observe(provider: str, model: str, output_dir: Path) -> dict:
+    """Read from the saved streams what ran. Raise ValueError unless it is what was requested."""
+    effort = requested_effort(provider, model)
+    if provider == "agy":
+        _agy_response(output_dir / "stdout.jsonl", model)
+        return {"observed_model": model, "observed_effort": effort}
+    session = output_dir / "session.jsonl"
+    if not session.is_file():
+        raise ValueError("Codex left no session record of the model and effort it used")
+    started = [event.get("thread_id") for event in _events(output_dir / "stdout.jsonl")
+               if event.get("type") == "thread.started"]
+    records = [(event["type"], event["payload"]) for event in _events(session)]
+    meta = [payload for kind, payload in records if kind == "session_meta"]
+    turns = [(payload.get("model"), payload.get("effort")) for kind, payload in records
+             if kind == "turn_context"]
+    if not (turns and meta) or [item.get("id") for item in meta] != started or not meta[0].get("cli_version"):
+        raise ValueError("Codex's session record does not identify this run, its model and its effort")
+    for turn in turns:
+        if turn != (model, effort):
+            raise ValueError(f"Codex ran {turn[0]} at effort {turn[1]}, not {model} at effort {effort}")
+    return {"observed_model": model, "observed_effort": effort, "cli_version": meta[0]["cli_version"]}
+
+
+def stop_all():
+    """Stop every reviewer still running, for a caller that was interrupted."""
+    for process in list(_running):
+        _stop_process(process)
 
 
 def _stop_process(process):
@@ -161,21 +266,21 @@ def _stop_process(process):
 def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path,
                  timeout: int, research: bool = False) -> dict:
     """Write raw CLI streams and a verified response to a fresh provider directory."""
-    if provider not in ("codex", "agy"):
-        raise ValueError(f"Unknown provider: {provider}")
+    model = select_model(provider, model)
     if timeout <= 0:
         raise ValueError("Timeout must be positive")
-    if provider == "agy":
-        model = model or DEFAULT_AGY_MODEL
     started = time.monotonic()
-    metadata = {"provider": provider, "model": model, "status": "error", "exit_code": None}
+    metadata = {"provider": provider, "model": model, "effort": requested_effort(provider, model),
+                "status": "error", "exit_code": None}
     output_dir = Path(output_dir).resolve()
     stdout_file = output_dir / "stdout.jsonl"
     stderr_file = output_dir / "stderr.log"
     # Keep CLI authentication in the installed client's normal store. An inherited
-    # API key should not silently replace the user's interactive login.
+    # API key should not silently replace the user's interactive login, and an inherited
+    # endpoint should not decide who answers.
     env = os.environ.copy()
-    for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+    for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+                "OPENAI_BASE_URL", "GOOGLE_GEMINI_BASE_URL"):
         env.pop(key, None)
 
     with tempfile.TemporaryDirectory(prefix="research-guard-") as temporary:
@@ -184,6 +289,9 @@ def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path
         # Codex itself exports the final message. Keep it outside its working folder.
         final_file = Path(temporary) / "last-message"
         if provider == "agy":
+            agent_file = workspace / ".agents/agents" / f"{AGY_AGENT}.md"
+            agent_file.parent.mkdir(parents=True)
+            agent_file.write_text(AGY_AGENT_FILE, encoding="utf-8")
             command = _agy_command(model, timeout)
             data = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
         else:
@@ -195,13 +303,19 @@ def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path
                     command, cwd=workspace, env=env, stdin=subprocess.PIPE,
                     stdout=stdout, stderr=stderr, start_new_session=os.name == "posix",
                 )
+                _running.add(process)
                 try:
                     process.communicate(data.encode("utf-8"), timeout=timeout)
                 except BaseException:
                     _stop_process(process)
                     raise
                 finally:
+                    _running.discard(process)
                     metadata["exit_code"] = process.returncode
+                    if provider == "codex":
+                        kept = _take_codex_session(output_dir, env)
+                        if kept:
+                            metadata["warning"] = kept
             if process.returncode:
                 raise ValueError(f"{provider} exited with status {process.returncode}")
             if provider == "agy":
@@ -211,6 +325,7 @@ def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path
             integrity_error = check_text_integrity(response)
             if integrity_error is not None:
                 raise ValueError(f"{provider} returned degenerated output: {integrity_error}")
+            metadata.update(observe(provider, model, output_dir))
             (output_dir / "response.md").write_bytes(response.encode("utf-8"))
             metadata["status"] = "ok"
         except FileNotFoundError as error:

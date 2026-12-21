@@ -1,0 +1,42 @@
+{
+  "description": "Check each turn's changes to training and scoring code, and notice when Claude has lost your instructions.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/skills/research-guard/scripts/hook.py", "session-start"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/skills/research-guard/scripts/hook.py", "prompt-submit"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/skills/research-guard/scripts/hook.py", "stop"],
+            "timeout": 300,
+            "statusMessage": "research-guard is checking this turn's changes"
+          }
+        ]
+      }
+    ]
+  }
+}

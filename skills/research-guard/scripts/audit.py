@@ -7,6 +7,7 @@ from decimal import Decimal
 import fnmatch
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -15,10 +16,6 @@ from preserve import canonical, invalid_constant, select, unique_keys
 from providers import check_text_integrity
 
 
-OPTIMIZER_NAMES = {
-    "Adam", "AdamW", "SGD", "RMSprop", "Adagrad", "Adadelta", "Adamax",
-    "NAdam", "RAdam", "LBFGS", "Adafactor", "Lion", "AdamW8bit", "PagedAdamW8bit",
-}
 EVAL_WORDS = {
     "eval", "evaluate", "evaluation", "val", "valid", "validate", "validation",
     "test", "testing", "sample", "sampling", "preview", "infer", "inference",
@@ -121,525 +118,1799 @@ def _check_keys(mapping, required: set[str], optional: set[str], label: str):
 
 # ---------------------------------------------------------------------------
 # 1. Training AST & Config Audit
+#
+# Both `training` (owner contract) and `scan` (no contract) follow the script in
+# execution order: local helpers are entered where they are called, training
+# loops run twice so state left over from one step reaches the next, and every
+# value remembers which modules it came from and whether gradients still flow.
 # ---------------------------------------------------------------------------
 
-def _attr_chain(node: ast.AST) -> tuple[str, ...]:
-    parts: list[str] = []
-    cur = node
-    while isinstance(cur, ast.Attribute):
-        parts.append(cur.attr)
-        cur = cur.value
-    if isinstance(cur, ast.Name):
-        parts.append(cur.id)
-        return tuple(reversed(parts))
-    if isinstance(cur, ast.Call):
-        prefix = _attr_chain(cur.func)
-        return prefix + tuple(reversed(parts)) if prefix else ()
-    if isinstance(cur, ast.Subscript):
-        base = list(_attr_chain(cur.value))
-        slc = cur.slice
-        if isinstance(slc, ast.Index):  # pragma: no cover (Python <3.9 fallback)
-            slc = slc.value
-        if isinstance(slc, ast.Constant) and isinstance(slc.value, str):
-            base.append(slc.value)
-        return tuple(base) + tuple(reversed(parts)) if base else ()
-    return ()
+UNKNOWN = type("Unknown", (), {"__bool__": lambda self: False, "__repr__": lambda self: "UNKNOWN"})()
+CUT, PARTLY, LIVE = 0, 1, 2
+STATEMENT_BUDGET = 10_000
 
 
-def _matches_target(chain: tuple[str, ...], target: str) -> bool:
-    if not chain:
-        return False
-    tokens = tuple(part for part in target.split(".") if part)
-    if not tokens:
-        return False
-    if len(tokens) == 1:
-        return tokens[0] in chain
-    width = len(tokens)
-    return any(chain[i:i + width] == tokens for i in range(len(chain) - width + 1))
-
-
-def _matched_modules(chain: tuple[str, ...], modules: list[str]) -> list[str]:
-    return [name for name in modules if _matches_target(chain, name)]
-
-
-def _const_bool(node: ast.AST) -> bool | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
-        return node.value
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "bool":
-        if len(node.args) == 1 and isinstance(node.args[0], ast.Constant):
-            if isinstance(node.args[0].value, (int, bool)):
-                return bool(node.args[0].value)
-    return None
-
-
-def _const_int(node: ast.AST) -> int | None:
-    if isinstance(node, ast.Constant) and type(node.value) is int:
-        return node.value
-    return None
-
-
-def _split_words(identifier: str) -> set[str]:
+def _words(identifier: str) -> set[str]:
     expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", identifier).lower()
     return {part for part in re.split(r"[^a-z0-9]+", expanded) if part}
 
 
-def _is_eval_function(name: str) -> bool:
-    return bool(_split_words(name) & EVAL_WORDS)
+def _dotted(node: ast.AST) -> str:
+    """Source name of a plain name or attribute path, else an empty string."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join(reversed(parts + [node.id])) if isinstance(node, ast.Name) else ""
 
 
-def _is_eval_guard(test: ast.AST) -> bool:
-    for sub in ast.walk(test):
-        if isinstance(sub, ast.Name) and (_split_words(sub.id) & EVAL_WORDS):
-            return True
-        if isinstance(sub, ast.Attribute) and (_split_words(sub.attr) & EVAL_WORDS):
-            return True
-        if isinstance(sub, ast.UnaryOp) and isinstance(sub.op, ast.Not):
-            chain = _attr_chain(sub.operand)
-            if "training" in chain:
-                return True
-        if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.Mod):
-            rhs = _const_int(sub.right)
-            if rhs is None or rhs > 1:
-                return True
-    return False
+def _tail(node: ast.AST) -> str:
+    return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
 
 
-def _grad_disabled_context(item_expr: ast.AST) -> bool:
-    if not isinstance(item_expr, ast.Call):
-        return False
-    chain = _attr_chain(item_expr.func)
-    if not chain:
-        return False
-    tail = chain[-1]
-    if tail in GRAD_OFF_CALLS:
-        if item_expr.args:
-            flag = _const_bool(item_expr.args[0])
-            return True if flag is None else flag
-        return True
-    if tail == "set_grad_enabled" and item_expr.args:
-        flag = _const_bool(item_expr.args[0])
-        return flag is False
-    return False
-
-
-def _grad_enabled_context(item_expr: ast.AST) -> bool:
-    if not isinstance(item_expr, ast.Call):
-        return False
-    chain = _attr_chain(item_expr.func)
-    if not chain:
-        return False
-    tail = chain[-1]
-    if tail == "enable_grad":
-        return True
-    if tail == "set_grad_enabled" and item_expr.args:
-        return _const_bool(item_expr.args[0]) is True
-    return False
-
-
-def _string_literals(node: ast.AST) -> list[str]:
-    out: list[str] = []
+def _identifier_words(node: ast.AST) -> set[str]:
+    found: set[str] = set()
     for sub in ast.walk(node):
-        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
-            out.append(sub.value)
-    return out
+        if isinstance(sub, (ast.Name, ast.Attribute)):
+            found |= _words(_tail(sub))
+        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            found |= _words(sub.value)
+    return found
 
 
-def _condition_polarity(test: ast.AST) -> tuple[bool, list[str]]:
-    """Return (is_negative_filter, string_literals) for parameter-name filters."""
-    strings = _string_literals(test)
-    negated = False
-    for sub in ast.walk(test):
-        if isinstance(sub, ast.UnaryOp) and isinstance(sub.op, ast.Not):
-            negated = not negated
-        elif isinstance(sub, ast.Compare):
-            if any(isinstance(op, (ast.NotIn, ast.NotEq)) for op in sub.ops):
-                negated = not negated
-    return negated, strings
+def _matches_target(chain: tuple[str, ...], target: str) -> bool:
+    tokens = tuple(part for part in target.split(".") if part)
+    width = len(tokens)
+    return bool(tokens) and any(chain[i:i + width] == tokens for i in range(len(chain) - width + 1))
 
 
-def _param_iter_source(iter_node: ast.AST, trainable: list[str], frozen: list[str]) -> tuple[str, list[str]]:
-    """Classify a loop iterator over .parameters() / .named_parameters()."""
-    if not isinstance(iter_node, ast.Call):
-        return ("none", [])
-    chain = _attr_chain(iter_node.func)
-    if not chain or chain[-1] not in ("parameters", "named_parameters"):
-        return ("none", [])
-    owner = chain[:-1]
-    matched_train = _matched_modules(owner, trainable)
-    if matched_train:
-        return ("trainable", matched_train)
-    if _matched_modules(owner, frozen):
-        return ("frozen", [])
-    if not owner or set(owner) <= CONTAINER_PREFIXES or len(owner) == 1:
-        return ("container", list(trainable))
-    return ("other", [])
+def _is_eval_name(name: str) -> bool:
+    return bool(_words(name) & EVAL_WORDS)
 
 
-def _target_vars(target: ast.AST) -> tuple[str | None, str | None]:
-    """Extract (name_var, param_var) from `for p in ...` or `for n, p in ...`."""
-    if isinstance(target, ast.Name):
-        return (None, target.id)
-    if isinstance(target, (ast.Tuple, ast.List)) and len(target.elts) == 2:
-        first, second = target.elts
-        n_var = first.id if isinstance(first, ast.Name) else None
-        p_var = second.id if isinstance(second, ast.Name) else None
-        return (n_var, p_var)
-    return (None, None)
+def _held_out_name(name: str) -> bool:
+    return bool(re.search(r"(?:^|_)(?:val|valid|validation|test|eval|dev|holdout)"
+                          r"(?:dir|path|file|set|data|loader|ds)?(?:_|\d|$)", name.lower())) and "train" not in name.lower()
 
 
-def _is_optimizer_call(call: ast.Call) -> bool:
-    chain = _attr_chain(call.func)
-    if not chain:
-        return False
-    tail = chain[-1]
-    if tail in OPTIMIZER_NAMES or "Optimizer" in tail:
-        return True
-    return len(chain) >= 2 and chain[-2] == "optim"
+STRING_METHODS = {"startswith", "endswith", "split", "rsplit", "lower", "upper", "strip", "replace", "find", "count"}
+LITERAL_CALLS = {"len": len, "int": int, "float": float, "bool": bool, "str": str, "range": range,
+                 "list": list, "tuple": tuple, "set": set, "min": min, "max": max, "arange": range}
+BINARY = {
+    ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
+    ast.Div: lambda a, b: a / b, ast.FloorDiv: lambda a, b: a // b, ast.Mod: lambda a, b: a % b,
+    ast.Pow: lambda a, b: a ** b if abs(a) <= 1000 and abs(b) <= 64 else UNKNOWN,
+    ast.LShift: lambda a, b: a << b if 0 <= b <= 64 else UNKNOWN,
+}
+COMPARE = {
+    ast.Eq: lambda a, b: a == b, ast.NotEq: lambda a, b: a != b, ast.Lt: lambda a, b: a < b,
+    ast.LtE: lambda a, b: a <= b, ast.Gt: lambda a, b: a > b, ast.GtE: lambda a, b: a >= b,
+    ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b,
+    ast.Is: lambda a, b: a is b, ast.IsNot: lambda a, b: a is not b,
+}
 
 
-def _extract_param_coverage(expr: ast.AST, trainable: list[str], frozen: list[str],
-                            bindings: dict[str, ast.AST], depth: int = 0) -> tuple[bool, set[str]]:
-    """Return (covers_whole_container, specific_trainable_modules) for an optimizer param expression."""
-    if depth > 6:
-        return (False, set())
-    if isinstance(expr, ast.Name) and expr.id in bindings:
-        return _extract_param_coverage(bindings[expr.id], trainable, frozen, bindings, depth + 1)
-    if isinstance(expr, ast.Call):
-        chain = _attr_chain(expr.func)
-        if chain and chain[-1] in ("parameters", "named_parameters"):
-            kind, mods = _param_iter_source(expr, trainable, frozen)
-            if kind == "container":
-                return (True, set(trainable))
-            if kind == "trainable":
-                return (False, set(mods))
-            return (False, set())
-        if chain and chain[-1] in ("list", "tuple", "chain", "iter") and expr.args:
-            whole = False
-            found: set[str] = set()
-            for arg in expr.args:
-                w, f = _extract_param_coverage(arg, trainable, frozen, bindings, depth + 1)
-                whole = whole or w
-                found |= f
-            return (whole, found)
-    if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
-        whole = False
-        found = set()
-        for elt in expr.elts:
-            w, f = _extract_param_coverage(elt, trainable, frozen, bindings, depth + 1)
-            whole = whole or w
-            found |= f
-        return (whole, found)
-    if isinstance(expr, ast.Dict):
-        for k, v in zip(expr.keys, expr.values):
-            if isinstance(k, ast.Constant) and k.value == "params" and v is not None:
-                return _extract_param_coverage(v, trainable, frozen, bindings, depth + 1)
-    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
-        w1, f1 = _extract_param_coverage(expr.left, trainable, frozen, bindings, depth + 1)
-        w2, f2 = _extract_param_coverage(expr.right, trainable, frozen, bindings, depth + 1)
-        return (w1 or w2, f1 | f2)
-    if isinstance(expr, (ast.ListComp, ast.GeneratorExp)) and expr.generators:
-        gen = expr.generators[0]
-        kind, mods = _param_iter_source(gen.iter, trainable, frozen)
-        if kind == "trainable":
-            return (False, set(mods))
-        if kind == "container":
-            if not gen.ifs:
-                return (True, set(trainable))
-            kept = set(trainable)
-            for cond in gen.ifs:
-                neg, literals = _condition_polarity(cond)
-                if literals:
-                    mentioned = {m for m in trainable if any(m in lit or lit in m for lit in literals)}
-                    if neg:
-                        kept -= mentioned
-                    else:
-                        kept &= mentioned
-            return (False, kept)
-    # Fallback: check any nested attribute chains referencing trainable modules directly.
-    referenced: set[str] = set()
-    for sub in ast.walk(expr):
-        referenced.update(_matched_modules(_attr_chain(sub), trainable))
-    return (False, referenced)
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _loop_is_training_step(loop_node: ast.AST, trainable: list[str]) -> bool:
-    for sub in ast.walk(loop_node):
-        if isinstance(sub, ast.Call):
-            chain = _attr_chain(sub.func)
-            if chain and chain[-1] in ("backward", "step", "zero_grad"):
-                return True
-            if _matched_modules(chain, trainable):
-                return True
-    return False
-
-
-def _memoized_functions(tree: ast.AST) -> set[str]:
-    memo: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for dec in node.decorator_list:
-                chain = _attr_chain(dec)
-                if chain and chain[-1] in MEMO_DECORATORS:
-                    memo.add(node.name)
-    return memo
-
-
-def _audit_python_source(label: str, source: str, spec: dict) -> list[str]:
+def _literal(node: ast.AST | None, get):
+    """Evaluate a side-effect-free expression, or return UNKNOWN; `get` resolves dotted names."""
     try:
-        tree = ast.parse(source, filename=label)
-    except SyntaxError as exc:
-        return [f"invalid_source: {label}:{exc.lineno}: {exc.msg}"]
+        return _literal_inner(node, get)
+    except (TypeError, ValueError, LookupError, ArithmeticError, AttributeError, re.error):
+        return UNKNOWN
 
-    trainable: list[str] = spec["trainable"]
-    frozen: list[str] = spec["frozen"]
-    cached_calls: list[str] = spec["cached_calls"]
-    min_samples: int | None = spec["min_samples"]
-    min_resolution: int | None = spec["min_resolution"]
-    require_opt: bool = spec["require_optimizer_coverage"]
 
-    reasons: list[str] = []
-    memoized = _memoized_functions(tree)
+def _literal_inner(node, get):
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        name = _dotted(node)
+        return get(name) if name else UNKNOWN
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        items = [_literal(item, get) for item in node.elts]
+        return UNKNOWN if UNKNOWN in items else items
+    if isinstance(node, ast.UnaryOp):
+        value = _literal(node.operand, get)
+        if value is UNKNOWN:
+            return UNKNOWN
+        return not value if isinstance(node.op, ast.Not) else -value if isinstance(node.op, ast.USub) else value
+    if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
+        left, right = _literal(node.left, get), _literal(node.right, get)
+        if isinstance(node.op, ast.Mult) and any(_is_number(v) and v == 0 for v in (left, right)):
+            return 0
+        if isinstance(node.op, ast.Add) and isinstance(left, list) and isinstance(right, list):
+            return left + right
+        return BINARY[type(node.op)](left, right) if _is_number(left) and _is_number(right) else UNKNOWN
+    if isinstance(node, ast.BoolOp):
+        values = [_literal(item, get) for item in node.values]
+        decided = isinstance(node.op, ast.Or)
+        if any(v is not UNKNOWN and bool(v) == decided for v in values):
+            return decided
+        return UNKNOWN if UNKNOWN in values else not decided
+    if isinstance(node, ast.Compare):
+        values = [_literal(item, get) for item in (node.left, *node.comparators)]
+        if any(v is UNKNOWN for v in values):
+            return UNKNOWN
+        return all(COMPARE[type(op)](a, b) for op, a, b in zip(node.ops, values, values[1:]))
+    if isinstance(node, ast.IfExp):
+        test = _literal(node.test, get)
+        return UNKNOWN if test is UNKNOWN else _literal(node.body if test else node.orelse, get)
+    if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
+        base, index = _literal(node.value, get), _literal(node.slice, get)
+        return UNKNOWN if UNKNOWN in (base, index) else base[index]
+    if isinstance(node, ast.Call) and not node.keywords:
+        name = _tail(node.func)
+        if name in ("any", "all") and len(node.args) == 1 and isinstance(node.args[0], (ast.GeneratorExp, ast.ListComp)):
+            return _literal_any_all(name == "any", node.args[0], get)
+        args = [_literal(item, get) for item in node.args]
+        if any(a is UNKNOWN for a in args):
+            return UNKNOWN
+        if name in ("search", "match", "fullmatch") and _dotted(node.func).startswith("re.") and len(args[0]) < 100:
+            return bool(getattr(re, name)(args[0], args[1]))
+        if name in STRING_METHODS and isinstance(node.func, ast.Attribute):
+            text = _literal(node.func.value, get)
+            args = [tuple(a) if isinstance(a, list) else a for a in args]
+            return getattr(text, name)(*args) if isinstance(text, str) else UNKNOWN
+        if name in LITERAL_CALLS and args and not (name in ("list", "tuple", "set") and len(args[0]) > 10_000):
+            return LITERAL_CALLS[name](*args)
+        if name in ("list", "tuple", "set"):
+            return args[0]
+    return UNKNOWN
 
-    # Track explicit re-enables (e.g. conditioning.requires_grad_(True), loop unfreezes, or .train(True)).
-    reenabled_grad: set[tuple[str, int]] = set()
-    reenabled_train: set[str] = set()
-    for sub in ast.walk(tree):
-        if isinstance(sub, (ast.For, ast.AsyncFor)):
-            kind, mods = _param_iter_source(sub.iter, trainable, frozen)
-            _, p_var = _target_vars(sub.target)
-            if p_var and kind == "trainable" and mods:
-                for inner in ast.walk(sub):
-                    if isinstance(inner, ast.Assign) and _const_bool(inner.value) is True:
-                        for tgt in inner.targets:
-                            if _attr_chain(tgt) == (p_var, "requires_grad"):
-                                for mod in mods:
-                                    reenabled_grad.add((mod, getattr(inner, "lineno", 0)))
-                    elif isinstance(inner, ast.Call) and _attr_chain(inner.func) == (p_var, "requires_grad_"):
-                        if inner.args and _const_bool(inner.args[0]) is True:
-                            for mod in mods:
-                                reenabled_grad.add((mod, getattr(inner, "lineno", 0)))
-        if isinstance(sub, ast.Assign):
-            val = _const_bool(sub.value)
-            if val is True:
-                for tgt in sub.targets:
-                    chain = _attr_chain(tgt)
-                    if chain and chain[-1] == "requires_grad":
-                        for mod in _matched_modules(chain[:-1], trainable):
-                            reenabled_grad.add((mod, getattr(sub, "lineno", 0)))
-        elif isinstance(sub, ast.Call):
-            chain = _attr_chain(sub.func)
-            if chain and chain[-1] == "requires_grad_" and sub.args:
-                if _const_bool(sub.args[0]) is True:
-                    for mod in _matched_modules(chain[:-1], trainable):
-                        reenabled_grad.add((mod, getattr(sub, "lineno", 0)))
-            if chain and chain[-1] == "train":
-                if not sub.args or _const_bool(sub.args[0]) is True:
-                    for mod in _matched_modules(chain[:-1], trainable):
-                        reenabled_train.add(mod)
 
-    def has_later_grad_enable(mod: str, line: int) -> bool:
-        return any(m == mod and ln > line for m, ln in reenabled_grad)
+def _literal_any_all(is_any: bool, comp, get):
+    gen = comp.generators[0]
+    items = _literal(gen.iter, get)
+    if len(comp.generators) != 1 or gen.ifs or not isinstance(gen.target, ast.Name) or items is UNKNOWN or len(items) > 1000:
+        return UNKNOWN
+    results = [_literal(comp.elt, lambda name, item=item: item if name == gen.target.id else get(name)) for item in items]
+    if any(r is not UNKNOWN and bool(r) == is_any for r in results):
+        return is_any
+    return UNKNOWN if any(r is UNKNOWN for r in results) else not is_any
 
-    optimizer_calls: list[tuple[int, bool, set[str]]] = []
 
-    def walk_block(stmts: list[ast.stmt], in_eval_fn: bool, grad_off: bool, in_eval_branch: bool,
-                   param_vars: dict[str, tuple[str, list[str]]],
-                   var_bindings: dict[str, ast.AST], trainable_vars: dict[str, tuple[str, int]],
-                   in_train_loop: bool):
-        for stmt in stmts:
-            line = getattr(stmt, "lineno", 0)
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fn_eval = in_eval_fn or _is_eval_function(stmt.name)
-                fn_grad_off = any(_grad_disabled_context(dec) for dec in stmt.decorator_list)
-                walk_block(stmt.body, fn_eval, fn_grad_off, False, {}, {}, {}, False)
+class _Val:
+    """What one value is known to be.
+
+    chain: module path it names. lit: constant value. flow: {source module: (state, line, how)}.
+    params: {module: amount} for parameter collections, where amount is "" (all), "shape" or "unknown" (a part).
+    names: the loop variable holding each parameter's name. items: members of a literal list or tuple.
+    """
+    __slots__ = ("chain", "lit", "flow", "params", "names", "items", "cls")
+
+    def __init__(self, chain=(), lit=UNKNOWN, flow=None, params=None, names=None, items=None, cls=None):
+        self.chain, self.lit, self.flow, self.params = tuple(chain), lit, flow or {}, params
+        self.names, self.items, self.cls = names, items, cls
+
+    def but(self, **changes):
+        fields = {name: getattr(self, name) for name in self.__slots__}
+        return _Val(**{**fields, **changes})
+
+
+def _add_amounts(a: str, b: str) -> str:
+    """Two groups picked by name, or two picked by shape, are taken to be each other's complement."""
+    return "" if "" in (a, b) else "shape" if a == b else "unknown"
+
+
+def _together(vals) -> _Val:
+    """Combine values used in one expression: one live route is enough to train a module."""
+    flow, params, names = {}, None, None
+    for val in vals:
+        for key, state in val.flow.items():
+            if key not in flow or state[0] > flow[key][0]:
+                flow[key] = state
+        if val.params is not None:
+            params = dict(params or {})
+            for module, amount in val.params.items():
+                params[module] = _add_amounts(params[module], amount) if module in params else amount
+            names = names or val.names
+    return _Val(flow=flow, params=params, names=names)
+
+
+def _either(a: _Val, b: _Val) -> _Val:
+    """Merge a value over two branches: a route cut in one of them is only partly live."""
+    if a is b:
+        return a
+    merged = _together([a, b])
+    for key in a.flow.keys() & b.flow.keys():
+        low, high = sorted((a.flow[key], b.flow[key]), key=lambda s: s[0])
+        merged.flow[key] = low if low[0] == high[0] else (PARTLY, low[1] or high[1], low[2] or high[2])
+    items = None
+    if a.items and b.items and len(a.items) == len(b.items):
+        items = [_either(x, y) for x, y in zip(a.items, b.items)]
+    same = type(a.lit) is type(b.lit) and a.lit == b.lit
+    return merged.but(chain=a.chain or b.chain, lit=a.lit if same else UNKNOWN, items=items, cls=a.cls or b.cls,
+                      names=a.names or b.names)
+
+
+def _cut(val: _Val, line: int, how: str) -> _Val:
+    flow = {key: state if state[0] == CUT else (CUT, line, how) for key, state in val.flow.items()}
+    return _Val(flow=flow, items=[_cut(item, line, how) for item in val.items] if val.items else None)
+
+
+class _State:
+    """Program state that differs between branches."""
+
+    def __init__(self, env=None, frozen=None, enabled=(), unfrozen=None, modes=None, off=0):
+        self.env, self.frozen, self.enabled = dict(env or {}), dict(frozen or {}), set(enabled)
+        self.unfrozen, self.modes, self.off = dict(unfrozen or {}), dict(modes or {}), off
+
+    def copy(self):
+        return _State(self.env, self.frozen, self.enabled, self.unfrozen, self.modes, self.off)
+
+    def merge(self, other, in_loop: bool):
+        env = {**self.env, **other.env}
+        for name in self.env.keys() & other.env.keys():
+            env[name] = _either(self.env[name], other.env[name])
+        frozen = {m: info for a, b in ((self, other), (other, self)) for m, info in a.frozen.items()
+                  if m in b.frozen or m not in b.enabled}
+        off = (self.off or other.off) if in_loop else (self.off and other.off)
+        return _State(env, frozen, self.enabled | other.enabled, {**self.unfrozen, **other.unfrozen},
+                      {**self.modes, **other.modes}, off)
+
+
+OPTIMIZER_RE = re.compile(r"Adam|SGD|RMSprop|Adagrad|Adadelta|LBFGS|Adafactor|Lion|Muon|Shampoo|LAMB|Lamb(?!da)|Prodigy|Sophia|Optimizer(?!Config|Args|Names)")
+NOT_TRAINED_WORDS = {"teacher", "ema", "target", "targets", "reference", "ref", "momentum", "old", "frozen", "swa", "shadow", "initial"}
+CONTAINER_WORDS = CONTAINER_PREFIXES | {"my", "the", "base", "raw", "train", "student", "ddp", "wrapped", "unwrapped", "compiled", "full", "main"}
+ADAPTER_RE = re.compile(r"lora|adapter|peft|ia3|prefix_tuning|soft_prompt", re.IGNORECASE)
+ADAPTER_CALL_RE = re.compile(r"add_adapter|get_peft_model|LoraConfig|inject_adapter|mark_only_lora|\bLoRA")
+# Calls that hand back the same module or tensor.
+SAME_MODULE_METHODS = {"to", "cuda", "cpu", "half", "float", "double", "bfloat16", "type", "contiguous", "clone", "train", "eval",
+                       "requires_grad_", "share_memory", "to_empty", "xpu", "mps", "compile"}
+WRAPPERS = {"unwrap_model", "DDP", "DistributedDataParallel", "DataParallel", "FSDP", "FullyShardedDataParallel",
+            "compile", "prepare", "prepare_model", "convert_sync_batchnorm", "script", "get_peft_model"}
+# Module methods that are not a forward pass.
+HOUSEKEEPING = SAME_MODULE_METHODS | {
+    "parameters", "named_parameters", "modules", "named_modules", "children", "named_children", "buffers", "named_buffers",
+    "state_dict", "load_state_dict", "zero_grad", "apply", "add_adapter", "save_pretrained", "from_pretrained", "add_module",
+    "register_buffer", "register_forward_hook", "gradient_checkpointing_enable", "gradient_checkpointing_disable",
+    "enable_gradient_checkpointing", "enable_xformers_memory_efficient_attention", "enable_input_require_grads",
+    "set_attn_processor", "get_submodule", "no_sync", "print_trainable_parameters", "resize_token_embeddings", "append",
+    "extend", "items", "keys", "values", "get", "configure_optimizers", "init_weights", "reset_parameters", "tokenize"}
+STATE_WORDS = {"init", "reset", "get", "set", "make", "build", "create", "prepare"}      # model.init_hidden() is not a forward pass
+METHOD_WORDS = STATE_WORDS | {"compute", "forward", "encode", "decode", "embed", "predict", "sample", "step", "loss", "losses"}
+PURE_NAMESPACES = {"torch", "F", "nn", "np", "numpy", "math"}
+COLLECTORS = {"list", "tuple", "set", "iter", "chain", "from_iterable", "filter", "sorted", "reversed", "dict", "items",
+              "values", "enumerate", "zip", "copy", "OrderedDict", "tqdm"}
+NO_GRADIENT_ATTRS = {"shape", "dtype", "device", "ndim", "is_leaf", "grad_fn", "requires_grad", "grad", "config"}
+NO_GRADIENT_CALLS = {"size", "dim", "numel", "argmax", "argmin", "argsort", "randn_like", "rand_like", "ones_like", "full_like",
+                     "randint_like", "empty_like", "len", "isinstance", "print", "eq", "ne", "gt", "lt", "ge", "le", "isnan", "isfinite"}
+DETACHING_CALLS = {"detach", "detach_", "item", "numpy", "tolist", "stop_gradient", "tensor", "float", "int"}
+LOGGING_WORDS = {"log", "logs", "logger", "logging", "print", "save", "checkpoint", "ckpt", "write", "writer", "wandb", "tensorboard",
+                 "report", "plot", "visualize", "scalar", "dump", "info", "generate", "warning", "debug"}
+DATA_WORDS = {"dataset", "datasets", "data", "samples", "train", "items", "records", "splits", "shards", "examples", "loader", "dataloader"}
+SCAN_DATA_WORDS = DATA_WORDS - {"data", "items", "records"}
+ENTRY_METHODS = {"train", "fit", "run", "main", "forward", "training_step", "setup", "__call__", "step", "train_step", "train_epoch"}
+SCAN_ENCODER_RE = re.compile(
+    r"^(?:(?:text|image|vision|audio|prompt|caption)_?(?:encoder|tower|model)(?:_?\d+)?|encoder"
+    r"|(?:vae|clip|t5|dino|dinov2|siglip)(?:_?(?:model|encoder|text|vision))?(?:_?\d+)?|encode(?:_\w+)?)$", re.IGNORECASE)
+SCAN_MAX_CAP = 256
+ML_IMPORT_RE = re.compile(r"^\s*(?:import|from)\s+(?:torch|tensorflow|jax|flax|keras|lightning|pytorch_lightning|transformers|accelerate|deepspeed)\b", re.M)
+TRAINING_TEXT_RE = re.compile(r"torch|tensorflow|jax|keras|backward|requires_grad|optim|dataset|loader|train")   # else skip the file
+
+
+class _Trace:
+    """Follow one Python training file and record findings; `spec` is None for a contract-free scan."""
+
+    def __init__(self, label: str, source: str, spec: dict | None):
+        self.label, self.spec = label, spec
+        self.tree = ast.parse(source, filename=label)
+        self.trainable = spec["trainable"] if spec else []
+        self.declared_frozen = spec["frozen"] if spec else []
+        self.reasons: list[str] = []
+        self.notes: list[str] = []
+        self.optimizers: list[tuple[int, dict, set]] = []    # line, parameters held, enclosing branches
+        self.functions: dict[str, ast.AST] = {}
+        self.classes: dict[str, ast.ClassDef] = {}
+        self.owner_class: dict[ast.AST, ast.ClassDef] = {}
+        self.lambdas: list[ast.FunctionDef] = []
+        self.loaded: set[str] = set()    # names handed to a DataLoader
+        self.stores: dict[str, int] = {}
+        self.module_names: set[str] = set()
+        self.parents: dict[str, set[tuple[str, ...]]] = {}
+        self.reads_exec = bool(re.search(r"\bexec\(|\bglobals\(\)", source))   # settings may be overridden at run time
+        self.clears_somewhere = bool(re.search(r"zero_grad|\.grad\b[^=\n]*=\s*None|\.grad(?:\.data)?\.zero_|clear_grad", source))
+        self.imports_ml = bool(ML_IMPORT_RE.search(source))
+        self._index()
+        self.trainers = self._functions_that_train()
+        self.stepping = {fn for fn in (*self.functions.values(), *self.owner_class) if fn.name in self.trainers or fn.name == "training_step"}
+        self.budget = STATEMENT_BUDGET
+        self.visited: set[ast.AST] = set()
+        self.encoder_calls: dict[tuple, bool] = {}
+        self.saw_backward = self.saw_step = False
+        self.has_optimizer = any(re.fullmatch(r"opt|optim|optimizers?(?:_?[a-z0-9])?", name, re.IGNORECASE) for name in self.stores)
+        self.lr_scheduled = self._assigns_learning_rate()
+        self.zero_rates: list[tuple[int, str]] = []
+        self.ever_frozen: set[str] = set()
+        self.adapted: set[str] = set()   # modules given an adapter
+        self.reached: set[str] = set()   # modules some loss depends on
+        self.begin(_State())
+
+    # -- indexing -----------------------------------------------------------
+
+    def _index(self):
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.ClassDef):
+                self.classes[node.name] = node
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        self.owner_class[item] = node
+            elif isinstance(node, (ast.Name, ast.Attribute)):
+                if isinstance(node.ctx, ast.Store):
+                    self.stores[_tail(node)] = self.stores.get(_tail(node), 0) + 1
+                name = _dotted(node)
+                if isinstance(node, ast.Attribute) and node.attr in (
+                        "parameters", "named_parameters", "state_dict", "requires_grad_", "train", "eval", "zero_grad"):
+                    self.module_names.add(name.rpartition(".")[0])
+                chain = tuple(name.split("."))
+                for module in self.trainable:
+                    width = module.count(".") + 1
+                    if len(chain) > width and chain[-width:] == tuple(module.split(".")):
+                        self.parents.setdefault(module, set()).add(chain[:-width])
+            elif isinstance(node, ast.Call) and _tail(node.func) == "apply" and len(node.args) > 1:
+                self.module_names.add(_dotted(getattr(node.func, "value", None)))
+            elif isinstance(node, ast.Call) and _tail(node.func) == "DataLoader":
+                source = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "dataset"), None)
+                self.loaded.add(_tail(source))
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Lambda) and isinstance(node.targets[0], ast.Name):
+                body = ast.copy_location(ast.Return(value=node.value.body), node.value)
+                self.lambdas.append(ast.copy_location(ast.FunctionDef(
+                    name=node.targets[0].id, args=node.value.args, body=[body], decorator_list=[], returns=None), node))
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and _tail(node.value.func)[:1].isupper():
+                self.module_names.update(_dotted(t) for t in node.targets if isinstance(t, ast.Attribute))
+        for node in ast.walk(self.tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node not in self.owner_class:
+                self.functions[node.name] = node
+        for fn in self.lambdas:
+            self.functions.setdefault(fn.name, fn)
+        self.assigned = {t.id: node.value for node in ast.walk(self.tree) if isinstance(node, ast.Assign)
+                         for t in node.targets if isinstance(t, ast.Name) and self.stores.get(t.id) == 1}
+        self.module_names.discard("")
+        self.loaded.discard("")
+        self.uses_adapters = any(ADAPTER_CALL_RE.search(name) for name in _identifier_names(self.tree))
+        self.memoized = {
+            node for node in (*self.functions.values(), *self.owner_class)
+            if any(_tail(d.func if isinstance(d, ast.Call) else d) in MEMO_DECORATORS for d in node.decorator_list)}
+
+    def _assigns_learning_rate(self) -> bool:
+        """True when the file sets param_group["lr"] to something other than a constant zero."""
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Assign) and _literal(node.value, lambda name: UNKNOWN) != 0:
+                for target in node.targets:
+                    if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant) and target.slice.value == "lr":
+                        return True
+        return False
+
+    def _is_optimizer_step(self, call: ast.Call) -> bool:
+        if _tail(call.func) != "step" or not isinstance(call.func, ast.Attribute):
+            return False
+        words = _identifier_words(call.func.value)
+        if words & {"scheduler", "sched", "schedule", "warmup", "env", "envs", "profiler", "prof", "simulator"}:
+            return False
+        owner = _dotted(call.func.value)
+        return bool(words & {"opt", "optim", "optimizer", "optimizers", "scaler", "engine", "trainer", "accelerator"}
+                    or re.search(r"opt(?:im|imizer)?(?:[A-Z_\d]|$)", owner)
+                    or (owner and owner in self.optimizer_names))
+
+    def _functions_that_train(self) -> set[str]:
+        self.optimizer_names = {
+            _dotted(target) for node in ast.walk(self.tree)
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and OPTIMIZER_RE.search(_tail(node.value.func))
+            for target in node.targets}
+        self.optimizer_names |= {
+            _dotted(node.func.value) for node in ast.walk(self.tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "zero_grad"}
+        self.optimizer_names.discard("")
+        self.trainers: set[str] = set()
+        named = [*self.functions.items(), *((fn.name, fn) for fn in self.owner_class)]
+        while True:
+            grown = {name for name, fn in named if name not in self.trainers and self._trains(fn, strict=True)}
+            if not grown:
+                return self.trainers
+            self.trainers |= grown
+
+    def _trains(self, node: ast.AST, strict: bool = False) -> bool:
+        """Does this code run a backward pass or optimizer step (or, loosely, call a trainable module)?"""
+        for sub in ast.walk(node):
+            if not isinstance(sub, ast.Call):
                 continue
-            if isinstance(stmt, ast.ClassDef):
-                walk_block(stmt.body, in_eval_fn, False, False, {}, {}, {}, False)
-                continue
-            if isinstance(stmt, (ast.With, ast.AsyncWith)):
-                next_off = grad_off
-                for item in stmt.items:
-                    if _grad_disabled_context(item.context_expr):
-                        next_off = True
-                    elif _grad_enabled_context(item.context_expr):
-                        next_off = False
-                walk_block(stmt.body, in_eval_fn, next_off, in_eval_branch,
-                           dict(param_vars), dict(var_bindings), dict(trainable_vars), in_train_loop)
-                continue
-            if isinstance(stmt, ast.If):
-                branch_eval = in_eval_branch or _is_eval_guard(stmt.test)
-                # Detect named_parameters filter freezing inside a container parameter loop.
-                neg, literals = _condition_polarity(stmt.test)
-                scoped_params = dict(param_vars)
-                if literals:
-                    for p_var, (kind, mods) in list(scoped_params.items()):
-                        if kind == "container":
-                            mentioned = [m for m in mods if any(m in lit or lit in m for lit in literals)]
-                            affected = [m for m in mods if m not in mentioned] if neg else mentioned
-                            scoped_params[p_var] = ("filtered", affected)
-                walk_block(stmt.body, in_eval_fn, grad_off, branch_eval,
-                           scoped_params, dict(var_bindings), dict(trainable_vars), in_train_loop)
-                if stmt.orelse:
-                    walk_block(stmt.orelse, in_eval_fn, grad_off, in_eval_branch,
-                               dict(param_vars), dict(var_bindings), dict(trainable_vars), in_train_loop)
-                continue
-            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
-                next_params = dict(param_vars)
-                if isinstance(stmt, (ast.For, ast.AsyncFor)):
-                    kind, mods = _param_iter_source(stmt.iter, trainable, frozen)
-                    _, p_var = _target_vars(stmt.target)
-                    if p_var and kind in ("trainable", "container") and mods:
-                        next_params[p_var] = (kind, mods)
-                step_loop = in_train_loop or (not in_eval_fn and not in_eval_branch and _loop_is_training_step(stmt, trainable))
-                walk_block(stmt.body, in_eval_fn, grad_off, in_eval_branch,
-                           next_params, dict(var_bindings), dict(trainable_vars), step_loop)
-                if stmt.orelse:
-                    walk_block(stmt.orelse, in_eval_fn, grad_off, in_eval_branch,
-                               dict(param_vars), dict(var_bindings), dict(trainable_vars), in_train_loop)
-                continue
+            name = _tail(sub.func)
+            if name == "backward" or self._is_optimizer_step(sub):
+                return True
+            if name in self.trainers and (isinstance(sub.func, ast.Name) or name not in ("step", "train", "eval")):
+                return True
+            if not strict and name not in HOUSEKEEPING:
+                chain = tuple(_dotted(sub.func).split("."))
+                if any(_matches_target(chain, module) for module in self.trainable):
+                    return True
+        return False
 
-            # Track simple assignments for optimizer parameter lists, detached outputs, and dataset truncation.
-            if isinstance(stmt, ast.Assign):
-                if len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-                    var_name = stmt.targets[0].id
-                    var_bindings[var_name] = stmt.value
-                    # Track outputs produced by calling a trainable module.
-                    for sub in ast.walk(stmt.value):
-                        if isinstance(sub, ast.Call):
-                            mods = _matched_modules(_attr_chain(sub.func), trainable)
-                            if mods:
-                                trainable_vars[var_name] = (mods[0], line)
-                    # Check dataset[:N] truncation when min_samples is specified.
-                    if min_samples is not None and not in_eval_fn and isinstance(stmt.value, ast.Subscript):
-                        slc = stmt.value.slice
-                        if isinstance(slc, ast.Index):  # pragma: no cover
-                            slc = slc.value
-                        if isinstance(slc, ast.Slice) and slc.upper is not None:
-                            upper = _const_int(slc.upper)
-                            base_words = _split_words(var_name) | {w for part in _attr_chain(stmt.value.value) for w in _split_words(part)}
-                            if upper is not None and 0 < upper < min_samples and (base_words & {"dataset", "data", "samples", "train", "items", "records", "splits", "shards"}):
-                                reasons.append(
-                                    f"sample_starvation: {label}:{line} truncates '{var_name}' to {upper} < min_samples {min_samples}"
-                                )
-                    if min_samples is not None and not in_eval_fn and "sample" in var_name.lower() and "max" in var_name.lower():
-                        limit_val = _const_int(stmt.value)
-                        if limit_val is not None and 0 < limit_val < min_samples:
-                            reasons.append(
-                                f"sample_starvation: {label}:{line} sets '{var_name}={limit_val}' < min_samples {min_samples}"
-                            )
-                    if min_resolution is not None and not in_eval_fn:
-                        res_words = _split_words(var_name)
-                        if res_words & {"resolution", "image", "crop", "resize"} and res_words & {"resolution", "size", "max"}:
-                            res_val = _const_int(stmt.value)
-                            if res_val is not None and 0 < res_val < min_resolution:
-                                reasons.append(
-                                    f"resolution_starvation: {label}:{line} sets '{var_name}={res_val}' < min_resolution {min_resolution}"
-                                )
+    # -- reporting ----------------------------------------------------------
 
-                # Check `.requires_grad = False`
-                flag = _const_bool(stmt.value)
-                if flag is False:
-                    for tgt in stmt.targets:
-                        chain = _attr_chain(tgt)
-                        if chain and chain[-1] == "requires_grad":
-                            owner = chain[:-1]
-                            direct = _matched_modules(owner, trainable)
-                            for mod in direct:
-                                if not has_later_grad_enable(mod, line):
-                                    reasons.append(f"frozen_trainable_module: {label}:{line} sets requires_grad=False on trainable '{mod}'")
-                            if len(owner) == 1 and owner[0] in param_vars:
-                                _, mods = param_vars[owner[0]]
-                                for mod in mods:
-                                    if not has_later_grad_enable(mod, line):
-                                        reasons.append(
-                                            f"frozen_trainable_module: {label}:{line} freezes trainable '{mod}' via parameter '{owner[0]}'"
-                                        )
+    def reason(self, code: str, line: int, text: str):
+        self.reasons.append(f"{code}: {self.label}:{line} {text}")
 
-            # Inspect all expressions inside this statement.
-            for sub in ast.walk(stmt):
-                if not isinstance(sub, ast.Call):
+    def note(self, code: str, line: int, text: str):
+        self.notes.append(f"{code}: {self.label}:{line} {text}")
+
+    # -- running the file ---------------------------------------------------
+
+    def begin(self, state: _State):
+        """Reset everything that belongs to one entry point."""
+        self.state = state
+        self.state.env["__name__"] = _Val(lit="__main__")
+        self.off = 0                     # line of an enclosing no_grad block
+        self.training = self.eval = self.cache_miss = False
+        self.guards: tuple = ()
+        self.loop_id = 0
+        self.stack: list[ast.AST] = []
+        self.returns: list[list[_Val]] = []
+        self.exits: list[list[_State]] = []
+        self.naming: tuple = ()
+        self.self_class = None
+        self.events: list[tuple] = []    # backward / clear / step in execution order
+        self.sinks: list[dict] = []
+        self.fed: list[dict] = []
+        self.toggled: set[str] = set()
+        self.forget_optimizers()
+        self.inputs: set[str] = set()              # names that hold the training inputs
+        self.input_guards = 0
+
+    def forget_optimizers(self):
+        """Another method's local `model` is not the one an earlier optimizer holds."""
+        self.rebuilt: dict[str, int] = {}          # modules replaced after an optimizer took their parameters
+        self.first_optimizer = len(self.optimizers)
+        self.optimized: set[str] = set()           # names written in the optimizer calls
+
+    def run(self):
+        self.block(self.tree.body)
+        after_import = self.state
+        self.finish()
+        called = {_tail(node.func) for node in ast.walk(self.tree) if isinstance(node, ast.Call)}
+        for cls in self.classes.values():
+            methods = [fn for fn, owner in self.owner_class.items() if owner is cls and fn not in self.visited]
+            if not methods:
+                continue
+            self.begin(after_import.copy())
+            methods.sort(key=lambda fn: (fn.name != "__init__", fn.name in called and fn.name not in ENTRY_METHODS))
+            for fn in methods:
+                if fn in self.visited:
                     continue
-                sub_line = getattr(sub, "lineno", line)
-                chain = _attr_chain(sub.func)
+                shared = fn.name in ENTRY_METHODS or fn.name.startswith(("__", "on_", "configure_"))
+                before = self.state.copy()
+                self.forget_optimizers()
+                self.enter_root(fn, cls)
+                if not shared:   # nobody here calls it, so it cannot undo a freeze
+                    self.state.frozen, self.state.enabled = before.frozen, before.enabled
+            self.finish()
+        for fn in sorted(self.functions.values(), key=lambda fn: fn.name in called):
+            if fn not in self.visited:
+                self.begin(after_import.copy())
+                self.enter_root(fn, None)
+                self.finish()
+        self.finish_file()
+        return self
 
-                # `.requires_grad_(False)` / `.train(False)` / `.eval()`
-                if chain and chain[-1] == "requires_grad_" and sub.args and _const_bool(sub.args[0]) is False:
-                    owner = chain[:-1]
-                    matched_direct = _matched_modules(owner, trainable)
-                    if not matched_direct and (not owner or set(owner) <= CONTAINER_PREFIXES or len(owner) == 1) and not _matched_modules(owner, frozen):
-                        matched_direct = list(trainable)
-                    for mod in matched_direct:
-                        if not has_later_grad_enable(mod, sub_line):
-                            reasons.append(f"frozen_trainable_module: {label}:{sub_line} calls requires_grad_(False) on trainable '{mod}'")
-                    if len(owner) == 1 and owner[0] in param_vars:
-                        for mod in param_vars[owner[0]][1]:
-                            if not has_later_grad_enable(mod, sub_line):
-                                reasons.append(
-                                    f"frozen_trainable_module: {label}:{sub_line} freezes trainable '{mod}' via parameter '{owner[0]}'"
-                                )
+    def enter_root(self, fn, cls):
+        me = _Val(chain=("self",), cls=cls) if cls else None
+        result = self.enter(fn, [], {}, me, cls, root=True)
+        words = _words(fn.name)
+        if result and not self._function_evaluates(fn) and (
+                fn.name in ("forward", "__call__") or words & {"loss", "losses", "train", "training", "forward"}):
+            self.sinks.append(result.flow)
+            if fn.name in ("training_step", "compute_loss"):     # the framework runs the backward pass on this
+                self.check_loss(result.flow, plain=fn.name == "training_step")
+                if fn.name == "training_step":
+                    self.reach(result.flow)
 
-                if not in_eval_fn and not in_eval_branch and chain:
-                    if chain[-1] == "train" and sub.args and _const_bool(sub.args[0]) is False:
-                        for mod in _matched_modules(chain[:-1], trainable):
-                            reasons.append(f"eval_mode_trainable_module: {label}:{sub_line} sets train(False) on trainable '{mod}'")
-                    elif chain[-1] == "eval":
-                        for mod in _matched_modules(chain[:-1], trainable):
-                            if mod not in reenabled_train:
-                                reasons.append(f"eval_mode_trainable_module: {label}:{sub_line} puts trainable '{mod}' in eval() mode")
+    def _function_evaluates(self, fn) -> bool:
+        return _is_eval_name(fn.name) and fn.name not in self.trainers
 
-                # `.detach()` on a trainable module output or tracked variable.
-                if not in_eval_fn and not in_eval_branch and chain and chain[-1] == "detach":
-                    if isinstance(sub.func, ast.Attribute):
-                        inner = sub.func.value
-                        if isinstance(inner, ast.Call):
-                            for mod in _matched_modules(_attr_chain(inner.func), trainable):
-                                reasons.append(f"detached_trainable_path: {label}:{sub_line} detaches output of trainable '{mod}'")
-                        elif isinstance(inner, ast.Name) and inner.id in trainable_vars:
-                            mod, _ = trainable_vars[inner.id]
-                            reasons.append(
-                                f"detached_trainable_path: {label}:{sub_line} detaches '{inner.id}' from trainable '{mod}'"
-                            )
+    def enter(self, fn, args, kwargs, me, cls, root=False) -> _Val | None:
+        """Run a local function at its call site and return its merged return value."""
+        if fn in self.stack or len(self.stack) >= 6 or self.budget <= 0 or (fn in self.memoized and not root):
+            return None
+        self.visited.add(fn)
+        saved = (self.off, self.eval, self.guards, self.self_class, self.naming, self.exits, self.cache_miss, self.inputs, self.input_guards)
+        outer = self.state.env
+        env = dict(outer)
+        spec = fn.args
+        names = [a.arg for a in (*getattr(spec, "posonlyargs", []), *spec.args)]
+        if me is not None and names and not any(_tail(d) == "staticmethod" for d in fn.decorator_list):
+            env[names.pop(0)] = me
+        defaults = dict(zip(names[len(names) - len(spec.defaults):], spec.defaults)) if spec.defaults else {}
+        defaults.update({a.arg: d for a, d in zip(spec.kwonlyargs, spec.kw_defaults) if d is not None})
+        for name in (*names, *(a.arg for a in spec.kwonlyargs)):
+            env[name] = _Val(chain=(name,)) if (root and name != "return_outputs") or name not in defaults else _Val(lit=self.literal(defaults[name]))
+        env.update(zip(names, args))
+        env.update({k: v for k, v in kwargs.items() if k in names or k in {a.arg for a in spec.kwonlyargs}})
+        self.state.env = env
+        self.stack.append(fn)
+        self.returns.append([])
+        self.exits, self.naming, self.self_class = [], (), cls
+        self.inputs = set(names) if fn in self.stepping or fn.name == "forward" else set()
+        self.input_guards = len(self.guards)
+        self.eval = self.eval or self._function_evaluates(fn)
+        if any(self._disables_gradients(d) for d in fn.decorator_list):
+            self.off = fn.lineno
+        self.block(fn.body)
+        returned = self.returns.pop()
+        self.stack.pop()
+        shared = {n for sub in ast.walk(fn) if isinstance(sub, (ast.Global, ast.Nonlocal)) for n in sub.names}
+        outer = {**outer, **{k: v for k, v in self.state.env.items() if "." in k or k in shared}}
+        self.state.env = outer
+        self.off, self.eval, self.guards, self.self_class, self.naming, self.exits, self.cache_miss, self.inputs, self.input_guards = saved
+        result = _Val()
+        for index, value in enumerate(returned):
+            result = value if index == 0 else _either(result, value)
+        return result
 
-                # Calling a trainable module directly under no_grad / inference_mode on a training path.
-                if not in_eval_fn and not in_eval_branch and grad_off and chain:
-                    if chain[-1] not in ("parameters", "named_parameters", "state_dict", "to", "cuda", "cpu", "eval", "train", "requires_grad_"):
-                        for mod in _matched_modules(chain, trainable):
-                            reasons.append(
-                                f"detached_trainable_path: {label}:{sub_line} runs trainable '{mod}' inside a grad-disabled context"
-                            )
+    @staticmethod
+    def _disables_gradients(node: ast.AST) -> bool:
+        call = node if isinstance(node, ast.Call) else None
+        name = _tail(call.func if call else node)
+        flag = _literal(call.args[0], lambda n: UNKNOWN) if call and call.args else UNKNOWN
+        return (name in GRAD_OFF_CALLS and flag is not False) or (name == "set_grad_enabled" and flag is False)
 
-                # Optimizer coverage tracking.
-                if require_opt and not in_eval_fn and _is_optimizer_call(sub):
-                    param_expr = sub.args[0] if sub.args else next((kw.value for kw in sub.keywords if kw.arg == "params"), None)
-                    if param_expr is not None:
-                        whole, covered = _extract_param_coverage(param_expr, trainable, frozen, var_bindings)
-                        optimizer_calls.append((sub_line, whole, covered))
+    # -- names and literals ---------------------------------------------------
 
-                # Uncached frozen/encoder call inside a training step loop.
-                if in_train_loop and not in_eval_branch and cached_calls and chain:
-                    fn_tail = chain[-1]
-                    if fn_tail not in memoized:
-                        for target in cached_calls:
-                            if _matches_target(chain, target):
-                                reasons.append(
-                                    f"per_step_recompute: {label}:{sub_line} calls uncached '{target}' inside training step loop"
-                                )
+    def lookup(self, name: str):
+        if name in self.state.env:
+            return self.state.env[name].lit
+        head, _, rest = name.partition(".")
+        if rest and head in self.state.env and self.stores.get(name.rpartition(".")[2], 0) <= 1:
+            key = ".".join((*self.state.env[head].chain, rest))
+            return self.state.env[key].lit if key in self.state.env else UNKNOWN
+        return UNKNOWN
 
-    walk_block(tree.body, False, False, False, {}, {}, {}, False)
+    def literal(self, node, **extra):
+        return _literal(node, lambda name: extra[name] if name in extra else self.lookup(name))
 
-    if require_opt and trainable and optimizer_calls:
-        if not any(whole for _, whole, _ in optimizer_calls):
-            covered_union: set[str] = set()
-            for _, _, mods in optimizer_calls:
-                covered_union |= mods
-            missing = [mod for mod in trainable if mod not in covered_union]
-            if missing:
-                first_line = optimizer_calls[0][0]
-                reasons.append(
-                    f"optimizer_omits_trainable: {label}:{first_line} optimizer omits trainable module(s): {', '.join(missing)}"
-                )
+    def literal_items(self, node) -> list:
+        return [self.literal(item) for item in node.elts] if isinstance(node, (ast.List, ast.Tuple)) else []
 
-    return reasons
+    def owned(self, chain: tuple[str, ...]) -> list[str]:
+        """Declared modules that a module path stands for (in a scan, the path itself)."""
+        if not chain:
+            return []
+        if self.spec is None:
+            return [".".join(chain)]
+        hit = [m for m in (*self.trainable, *self.declared_frozen) if _matches_target(chain, m)]
+        if hit:
+            return hit
+        if self.is_container(chain):
+            return [*self.trainable, *(m for m in self.declared_frozen if m in self.state.frozen)]
+        return [m for m in self.trainable if chain in self.parents.get(m, ())]
+
+    def is_container(self, chain: tuple[str, ...]) -> bool:
+        words = _words(chain[0])
+        if words & NOT_TRAINED_WORDS:
+            return False
+        if all(part.lower() in CONTAINER_PREFIXES for part in chain):
+            return True
+        return len(chain) == 1 and (
+            any(chain in found for found in self.parents.values())
+            or bool(words & CONTAINER_PREFIXES) and words <= CONTAINER_WORDS)
+
+    def is_module(self, chain: tuple[str, ...]) -> bool:
+        """Scan only: does this call path look like a neural-network module?"""
+        if any(_words(part) & NOT_TRAINED_WORDS for part in chain):
+            return False
+        if any(".".join(chain[:end]) in self.module_names for end in range(1, len(chain) + 1)):
+            return chain[0] not in ("self", "cls") or len(chain) > 1
+        return chain[0] in CONTAINER_PREFIXES - {"self", "cls", "trainer"}
+
+    # -- statements -----------------------------------------------------------
+
+    def block(self, stmts) -> bool:
+        """Run statements in order; True means control never reaches the end."""
+        guards, cache_miss = self.guards, self.cache_miss
+        left = False
+        for stmt in stmts:
+            self.budget -= 1
+            if self.budget <= -STATEMENT_BUDGET or self.statement(stmt):
+                left = True
+                break
+        self.guards, self.cache_miss = guards, cache_miss
+        return left
+
+    def statement(self, stmt) -> bool:
+        if isinstance(stmt, ast.ClassDef):       # settings kept as class attributes
+            outer = self.state.env
+            self.state.env = dict(outer)
+            self.block([item for item in stmt.body if isinstance(item, (ast.Assign, ast.AnnAssign))])
+            own = {_tail(t) for item in stmt.body for t in getattr(item, "targets", [getattr(item, "target", None)])}
+            self.state.env, inner = outer, self.state.env
+            outer.update({f"self.{name}": inner[name] for name in own if name in inner and self.stores.get(name) == 1})
+            return False
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Import, ast.ImportFrom)):
+            return False
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            value = self.value(getattr(stmt, "value", None) or getattr(stmt, "exc", None))
+            if isinstance(stmt, ast.Return) and self.returns:
+                self.returns[-1].append(value)
+            return True
+        if isinstance(stmt, (ast.Break, ast.Continue)):
+            if self.exits:
+                self.exits[-1].append(self.state)
+            return True
+        if isinstance(stmt, ast.If):
+            return self.branch(stmt)
+        if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+            self.loop(stmt)
+            return False
+        if isinstance(stmt, (ast.With, ast.AsyncWith)):
+            saved = self.off
+            for item in stmt.items:
+                manager = item.context_expr
+                value = _Val() if _tail(getattr(manager, "func", manager)) == "set_grad_enabled" else self.value(manager)
+                if self._disables_gradients(manager) or value.chain == ("no_grad()",):
+                    self.off = stmt.lineno
+                elif _tail(getattr(manager, "func", manager)) in ("enable_grad", "set_grad_enabled"):
+                    self.off = 0
+                if item.optional_vars is not None:
+                    self.assign(item.optional_vars, value)
+            left = self.block(stmt.body)
+            self.off = saved
+            return left
+        if isinstance(stmt, ast.Try) or type(stmt).__name__ == "TryStar":
+            before = self.state.copy()
+            left = self.block(stmt.body) or self.block(stmt.orelse)
+            for handler in stmt.handlers:
+                done = self.state
+                self.state = before.copy()
+                if not self.block(handler.body):
+                    self.state = self.state if left else done.merge(self.state, self.training)
+                    left = False
+                else:
+                    self.state = done
+            return self.block(stmt.finalbody) or left
+        if type(stmt).__name__ == "Match":
+            self.value(stmt.subject)
+            before, merged = self.state, None
+            for case in stmt.cases:
+                self.state = before.copy()
+                if not self.block(case.body):
+                    merged = self.state if merged is None else merged.merge(self.state, self.training)
+            self.state = merged or before
+            return False
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            self.assignment(stmt)
+        elif isinstance(stmt, ast.AugAssign):
+            self.augmented(stmt)
+        elif isinstance(stmt, ast.Expr):
+            call = stmt.value
+            value = self.value(call)
+            if isinstance(call, ast.Call) and _tail(call.func) == "set_grad_enabled":
+                flag = self.literal(call.args[0] if call.args else next((k.value for k in call.keywords), None))
+                self.state.off = stmt.lineno if flag is False else 0
+            elif isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr.endswith("_"):
+                name = _dotted(call.func.value)   # x.detach_(), x.mul_(0)
+                self.check_zeroed_input(stmt, [call.func.value], call, stmt.lineno)
+                if value.flow and name:
+                    self.bind(name, value)
+        elif isinstance(stmt, (ast.Assert, ast.Delete)):
+            for child in ast.iter_child_nodes(stmt):
+                self.value(child)
+        return False
+
+    def branch(self, node: ast.If) -> bool:
+        self.value(node.test)
+        known = self.literal(node.test)
+        if known is not UNKNOWN and not (self.reads_exec and any(isinstance(n, ast.Name) for n in ast.walk(node.test))):
+            return self.block(node.body if known else node.orelse)
+        self.check_same_split(node.test, node.body, node.orelse, node.lineno)
+        modulo = any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod) for n in ast.walk(node.test))
+        guards, was_eval, before = self.guards, self.eval, self.state
+        outcomes = []
+        for truth, body in ((True, node.body), (False, node.orelse)):
+            self.state = before.copy()
+            self.narrow(node.test, truth)
+            self.guards = guards + ((id(node), truth, modulo, node.test),)
+            self.eval = was_eval or (truth and self.is_evaluation_branch(node, modulo))
+            miss = self.cache_miss
+            self.cache_miss = miss or (truth and any(
+                isinstance(n, ast.Compare) and isinstance(n.ops[0], (ast.NotIn, ast.Is)) for n in ast.walk(node.test)))
+            outcomes.append((self.block(body), self.state))
+            self.cache_miss = miss
+        self.eval, self.guards = was_eval, guards
+        (left_body, after_body), (left_else, after_else) = outcomes
+        if left_body and left_else:
+            return True
+        if left_body or left_else:   # the rest of this block only runs on the other side
+            self.state = after_else if left_body else after_body
+            self.guards = guards + ((id(node), left_else, modulo, node.test),)
+        else:
+            self.state = after_body.merge(after_else, self.training)
+        return False
+
+    def is_evaluation_branch(self, node: ast.If, modulo: bool) -> bool:
+        """A periodic or flagged branch counts as evaluation only when its body really evaluates, logs or saves."""
+        body = ast.Module(body=node.body, type_ignores=[])
+        if self._trains(body, strict=True):
+            return False
+        for sub in ast.walk(node.test):
+            if isinstance(sub, (ast.Name, ast.Attribute)) and _words(_tail(sub)) & EVAL_WORDS:
+                return True
+            if isinstance(sub, ast.UnaryOp) and isinstance(sub.op, ast.Not) and _tail(sub.operand) == "training":
+                return True
+        if not modulo:
+            return False
+        for sub in ast.walk(body):
+            if isinstance(sub, (ast.With, ast.AsyncWith)) and any(self._disables_gradients(i.context_expr) for i in sub.items):
+                return True
+            if isinstance(sub, ast.Call) and _identifier_words(sub.func) & (LOGGING_WORDS | EVAL_WORDS):
+                return True
+        return False
+
+    def loop(self, node):
+        in_loop = not isinstance(node, ast.While)
+        source = self.value(node.iter if in_loop else node.test)
+        if not in_loop and self.literal(node.test) is False:
+            return
+        trains = not self.eval and self._trains(node)
+        for sub in ast.walk(node):   # a value reassigned in the loop is not a constant inside it
+            if isinstance(sub, (ast.Name, ast.Attribute)) and isinstance(sub.ctx, ast.Store):
+                for name in (_dotted(sub), ".".join(self.path_of(sub))):
+                    if name in self.state.env:
+                        self.state.env[name] = self.state.env[name].but(lit=UNKNOWN)
+        items = source.items if in_loop and source.items and len(source.items) <= 12 else None
+        rounds = items or [None] * (2 if trains and self.budget > 0 else 1)
+        if trains and len(rounds) == 1:
+            rounds = rounds * 2
+        saved = self.training, self.loop_id
+        parameter_loop = source.params is not None
+        if trains or not parameter_loop:
+            self.loop_id = id(node)
+        self.training = self.training or trains
+        inputs = self.inputs, self.input_guards
+        if trains and in_loop:
+            self.check_early_stop(node)
+            self.inputs = {n.id for n in ast.walk(node.target) if isinstance(n, ast.Name)}
+            self.input_guards = len(self.guards)
+            self.check_unused_input(node)
+        for item in rounds:
+            if in_loop:
+                self.bind_loop(node.target, item or source, named=source.names is not None)
+            self.exits.append([])
+            left = self.block(node.body)
+            states = self.exits.pop() + ([] if left else [self.state])
+            for index, state in enumerate(states):
+                self.state = state if index == 0 else self.state.merge(state, True)
+        self.training, self.loop_id = saved
+        self.inputs, self.input_guards = inputs
+        if in_loop and isinstance(node.target, ast.Name) and isinstance(source.items, list):
+            splits = [item.lit for item in source.items if isinstance(item.lit, str)]
+            passed = [arg for stmt in node.body for sub in ast.walk(stmt) if isinstance(sub, ast.Call) for arg in sub.args]
+            if "train" in splits and any(_held_out_name(split) for split in splits) and not any(
+                    isinstance(arg, ast.Name) and arg.id == node.target.id for arg in passed):
+                for arg in passed:
+                    if isinstance(arg, ast.Constant) and arg.value == "train":
+                        self.reason("validation_uses_training_data", arg.lineno, f"reads the 'train' split for every value of '{node.target.id}'")
+        self.block(node.orelse)
+
+    def bind_loop(self, target, source: _Val, named: bool):
+        names = [n.id for n in ast.walk(target) if isinstance(n, ast.Name)]
+        if source.params is not None and names:
+            for name in names:
+                self.state.env[name] = _Val()
+            label = names[-2] if named and len(names) > 1 else None
+            self.state.env[names[-1]] = source.but(names=(label, *source.names[1:]) if label else None, items=None)
+        else:
+            self.assign(target, source if source.items is None or not names or len(names) > 1 or source.chain else _together(source.items))
+
+    def narrow(self, test, truth: bool):
+        """Keep only the parameters for which a filter such as `if "unet" in name` holds."""
+        mentioned = {n.id for n in ast.walk(test) if isinstance(n, ast.Name)}
+        attrs = {n.attr for n in ast.walk(test) if isinstance(n, ast.Attribute)}
+        for var, val in list(self.state.env.items()):
+            if val.params is None or not mentioned & {var, (val.names or ("",))[0]}:
+                continue
+            by_name = bool(val.names) and val.names[0] in mentioned
+            if by_name and self.spec is None and any(ADAPTER_RE.search(text) for text in self.filter_strings(test)):
+                self.uses_adapters = True                     # adapter-only training is a normal recipe
+                self.adapted.update(val.params)
+                continue
+            if not by_name and attrs & {"requires_grad", "grad"}:
+                self.state.env[var] = val.but(params={m: a or "shape" for m, a in val.params.items()})
+                continue
+            kept = {}
+            for module, amount in val.params.items():
+                verdict = self.filter_verdict(test, val, module) if by_name else self.type_verdict(test, truth)
+                if verdict is UNKNOWN:
+                    kept[module] = "unknown" if by_name else max(amount, "shape")
+                elif bool(verdict) == truth:
+                    kept[module] = amount
+            self.state.env[var] = val.but(params=kept)
+
+    @staticmethod
+    def type_verdict(test, truth):
+        """Skipping normalisation layers by type is ordinary fine-tuning, not a frozen module."""
+        if isinstance(test, ast.Call) and _tail(test.func) == "isinstance" and "norm" in " ".join(_identifier_words(test)):
+            return not truth if truth else UNKNOWN
+        return UNKNOWN
+
+    def filter_strings(self, test) -> list[str]:
+        found = [self.literal(sub) for sub in ast.walk(test)
+                 if isinstance(sub, (ast.Constant, ast.Name, ast.Attribute, ast.List, ast.Tuple, ast.Set))]
+        return [text for item in found for text in (item if isinstance(item, (list, tuple, set)) else [item]) if isinstance(text, str)]
+
+    def filter_verdict(self, test, val: _Val, module: str):
+        """Would a parameter that belongs to `module` pass this name filter?"""
+        variable, style, inside = val.names
+        literals = self.filter_strings(test)
+        generic = {"bias", "weight", "norm", "layer", "layernorm", "batchnorm", "ln", "bn", "scale"}
+        if self.spec is None or (inside and any(not {re.sub(r"\d+", "", w) for w in _words(t)} <= generic | {""} for t in literals)):
+            return UNKNOWN               # names below one module do not repeat the module's own name
+        name = module
+        for text in literals:
+            head, _, rest = text.strip(".").rpartition(".")
+            if module in text.strip(".").split(".")[:-1]:
+                return UNKNOWN   # the filter names something inside the module
+            if head and rest and (module.startswith(rest) or rest.startswith(module)):
+                name = f"{head}.{module}"
+        return self.literal(test, **{variable: name + style})
+
+    # -- assignments ------------------------------------------------------------
+
+    def path_of(self, node) -> tuple[str, ...]:
+        """Resolved module path of a name, attribute or constant subscript, without evaluating it."""
+        if isinstance(node, ast.Name):
+            val = self.state.env.get(node.id)
+            return val.chain or (node.id,) if val else (node.id,)
+        if isinstance(node, ast.Attribute):
+            return (*self.path_of(node.value), node.attr)
+        return self.path_of(node.value) if isinstance(node, ast.Subscript) else ()
+
+    def bind(self, name: str, val: _Val):
+        head, _, rest = name.partition(".")
+        if rest:
+            base = self.state.env.get(head)
+            name = ".".join((*(base.chain if base and base.chain else (head,)), rest))
+        self.state.env[name] = val
+
+    def assign(self, target, val: _Val):
+        if isinstance(target, (ast.Tuple, ast.List)):
+            exact = val.items and len(val.items) == len(target.elts) and not any(isinstance(e, ast.Starred) for e in target.elts)
+            for index, element in enumerate(target.elts):
+                self.assign(element, val.items[index] if exact else _Val(flow=val.flow, params=val.params, names=val.names))
+        elif isinstance(target, ast.Starred):
+            self.assign(target.value, val)
+        elif isinstance(target, (ast.Name, ast.Attribute)):
+            if isinstance(target, ast.Attribute) and target.attr == "data":
+                return
+            if _words(_tail(target)) & {"target", "targets", "teacher"}:    # not meant to train the module it was made with
+                val = val.but(flow={key: state for key, state in val.flow.items() if state[2] != "passed"})
+            if _dotted(target):
+                self.bind(_dotted(target), val)
+        elif isinstance(target, ast.Subscript):   # batch["emb"] = x updates the whole container
+            name = _dotted(target.value)
+            old = self.state.env.get(".".join(self.path_of(target.value))) or self.state.env.get(name)
+            if name:
+                self.bind(name, _together([old or _Val(), val]).but(chain=old.chain if old else ()))
+
+    def assignment(self, stmt):
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        node, line = stmt.value, stmt.lineno
+        if node is None:
+            return
+        simple = targets[0] if len(targets) == 1 and isinstance(targets[0], (ast.Name, ast.Attribute)) else None
+        naming, self.naming = self.naming, self.path_of(targets[0]) if simple is not None else ()
+        was_eval = self.eval
+        self.eval = was_eval or any(_held_out_name(_tail(t)) for t in targets)
+        val = self.value(node)
+        self.eval, self.naming = was_eval, naming
+        lit = self.literal(node)
+        if simple is not None:
+            self.check_setting(_tail(simple), lit, line)
+            self.check_split_source(_tail(simple), node, line)
+        if (self.off or self.state.off) and not isinstance(node, (ast.Name, ast.Attribute)):
+            val = _cut(val, self.off or self.state.off, "runs with gradients off")
+        val = val.but(lit=lit)
+        if simple is not None and not val.chain and set(val.flow) <= {"?"} and val.params is None:
+            val.chain = self.path_of(simple)   # `unet = load(...)`: from here on the name is the module
+        self.check_zeroed_input(stmt, targets, node, line)
+        if isinstance(node, ast.Call) and _tail(node.func) == "random_split" and len(node.args) > 1 and isinstance(targets[0], ast.Tuple):
+            for part, size in zip(targets[0].elts, self.literal_items(node.args[1])):
+                if _tail(part).strip("_") and not _held_out_name(_tail(part)):
+                    self.cap(size, ast.Name(id="dataset"), line, f"random_split() cuts '{_tail(part)}'")
+        if simple is not None and isinstance(node, ast.Call) and _tail(simple) in self.optimized - _identifier_names(node) and (
+                _tail(node.func)[:1].isupper() or _tail(node.func) in ("from_pretrained", "from_config")):
+            held = {module for _, params, _ in self.optimizers[self.first_optimizer:] for module in params}
+            self.rebuilt.update((module, line) for module in held.intersection(self.owned(self.path_of(simple))))
+        for target in targets:
+            if isinstance(target, (ast.Attribute, ast.Subscript)) and isinstance(node, ast.Call) and _tail(node.func)[:1].isupper():
+                path = self.path_of(target)       # model.fc = nn.Linear(...): the new layer is not frozen
+                for name in [n for n in self.state.frozen if path and (
+                        _matches_target(path, n) if self.spec else (".".join(path) + ".").startswith(n + "."))]:
+                    self.state.frozen.pop(name)
+            if isinstance(target, ast.Attribute) and target.attr == "requires_grad":
+                self.set_requires_grad(self.value(target.value), lit, line, node)
+            elif isinstance(target, ast.Attribute) and target.attr == "grad" and lit is None:
+                self.clear(_dotted(target.value), line, self.value(target.value))
+            elif isinstance(target, ast.Subscript) and self.literal(target.slice) == "lr" and self.is_zero(lit):
+                if any(not g[2] for g in self.guards):
+                    self.note("zero_learning_rate", line, "sets a parameter group's learning rate to 0 on some steps; confirm that is intended")
+                else:
+                    self.zero_rates.append((line, "sets a parameter group's learning rate to 0"))
+            else:
+                wrapped = {}
+                if isinstance(node, ast.Call):   # model = setup(model): still the same module
+                    wrapped = {a.id: self.state.env[a.id] for a in node.args if isinstance(a, ast.Name) and a.id in self.state.env
+                               and ".".join(self.state.env[a.id].chain) in self.module_names}
+                self.assign(target, val)
+                for leaf in (n.id for n in ast.walk(target) if isinstance(n, ast.Name)):
+                    if leaf in wrapped and _tail(node.func) != "deepcopy":
+                        self.state.env[leaf] = wrapped[leaf]
+
+    def augmented(self, stmt: ast.AugAssign):
+        val, line = self.value(stmt.value), stmt.lineno
+        self.check_zeroed_input(stmt, [stmt.target], stmt.value, line)
+        old = self.value(stmt.target)
+        zero = isinstance(stmt.op, ast.Mult) and self.is_zero(self.literal(stmt.value))
+        if zero and _tail(stmt.target) == "grad":
+            self.clear(_dotted(stmt.target.value), line, self.value(stmt.target.value))
+        elif isinstance(stmt.target, ast.Attribute) and stmt.target.attr == "requires_grad":
+            if self.literal(stmt.value) is False and isinstance(stmt.op, ast.BitAnd):
+                self.set_requires_grad(self.value(stmt.target.value), False, line)
+        elif zero:
+            self.assign(stmt.target, _cut(old, line, "is multiplied by zero"))
+        else:
+            self.assign(stmt.target, _together([old, val]).but(chain=old.chain))
+
+    def zeroes(self, node) -> bool:
+        """Is this expression all zeros whatever its input was?"""
+        if isinstance(node, ast.BinOp):
+            return isinstance(node.op, ast.Mult) and (
+                self.is_zero(self.literal(node.left)) or self.is_zero(self.literal(node.right)) or self.zeroes(node.left) or self.zeroes(node.right))
+        if not isinstance(node, ast.Call):
+            return False
+        name = _tail(node.func)
+        if name in SAME_MODULE_METHODS and isinstance(node.func, ast.Attribute):
+            return self.zeroes(node.func.value)
+        return name in ("zeros_like", "zeros", "new_zeros", "zero_") or (
+            name in ("full_like", "fill_", "mul", "mul_") and bool(node.args) and self.is_zero(self.literal(node.args[-1])))
+
+    def check_zeroed_input(self, stmt, targets, node, line: int):
+        """Inputs of a training step that are overwritten with zeros on every pass; one behind a test may be dropout."""
+        def head(expr):
+            while isinstance(expr, (ast.Attribute, ast.Subscript, ast.Call)):
+                expr = expr.func if isinstance(expr, ast.Call) else expr.value
+            return expr.id if isinstance(expr, ast.Name) else ""
+
+        source = node.elts if isinstance(node, ast.Tuple) else [node]
+        if self.inputs.intersection(map(head, source)):      # x, y = batch; x = batch["x"].to(device)
+            self.inputs.update(n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name))
+        if self.eval or len(self.guards) > self.input_guards:
+            return
+        for target in targets:
+            name = head(target)
+            zero = self.is_zero(self.literal(node)) and isinstance(stmt.op, ast.Mult) if isinstance(stmt, ast.AugAssign) else (
+                self.zeroes(node) and name in _identifier_names(node))
+            if zero and name in self.inputs:
+                self.reason("training_input_zeroed", line, f"overwrites the training input '{name}' with zeros on every step")
+
+    def check_unused_input(self, node):
+        """A step that reads a batch input only to make zeros of its shape has dropped that input."""
+        parent = {child: item for stmt in node.body for item in ast.walk(stmt) for child in ast.iter_child_nodes(item)}
+        for name in self.inputs:
+            zeroed = used = 0
+            for load in (n for n in parent if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)):
+                up, zero = load, False
+                while isinstance(up, ast.expr) and not zero:
+                    zero = self.zeroes(up)
+                    up = parent[up]
+                near = parent[load]
+                if zero:
+                    zeroed = zeroed or load.lineno
+                elif not (isinstance(near, ast.Attribute) and near.attr in NO_GRADIENT_ATTRS | {"size"}) and not (
+                        isinstance(up, ast.Assign) and name in {_tail(t) for t in up.targets}):    # y = y.to(device)
+                    used += 1
+            if zeroed and not used:
+                self.reason("training_input_zeroed", zeroed, f"uses the training input '{name}' only to make zeros of its shape")
+
+    @staticmethod
+    def is_zero(value) -> bool:
+        return _is_number(value) and abs(value) < 1e-12
+
+    # -- expressions ------------------------------------------------------------
+
+    def value(self, node) -> _Val:
+        if node is None or isinstance(node, (ast.Lambda, ast.Slice)):
+            return _Val()
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.Constant):
+            return _Val(lit=node.value)
+        if isinstance(node, ast.Name):
+            return self.state.env.get(node.id) or _Val(chain=(node.id,))
+        if isinstance(node, ast.Attribute):
+            base = self.value(node.value)
+            chain = (*base.chain, node.attr) if base.chain else ()
+            key = ".".join(chain)
+            if key in self.state.env:
+                return self.state.env[key]
+            if node.attr == "data":
+                return _cut(base, line, "is read through .data")
+            return _Val(chain=chain, flow={} if node.attr in NO_GRADIENT_ATTRS else base.flow)
+        if isinstance(node, ast.Subscript):
+            self.check_slice(node, line)
+            base = self.value(node.value)
+            self.value(node.slice)
+            index = self.literal(node.slice)
+            if base.items and isinstance(index, int) and -len(base.items) <= index < len(base.items):
+                return base.items[index]
+            params = base.params and dict.fromkeys(base.params, "unknown") if isinstance(node.slice, ast.Slice) else base.params
+            chain = (*base.chain, index) if base.chain and isinstance(index, str) else base.chain
+            return base.but(chain=chain, params=params, items=None, lit=UNKNOWN, cls=None)
+        if isinstance(node, ast.Call):
+            return self.call(node)
+        if isinstance(node, ast.BinOp):
+            left, right = self.value(node.left), self.value(node.right)
+            if isinstance(node.op, ast.Sub) and left.params is not None and right.params is not None:
+                return left.but(params={m: a for m, a in left.params.items() if m not in right.params})
+            both = _together([left, right])
+            if isinstance(node.op, ast.Mult) and (self.is_zero(self.literal(node.left)) or self.is_zero(self.literal(node.right))):
+                return _cut(both, line, "is multiplied by zero")
+            if left.items is not None and right.items is not None:
+                both.items = [*left.items, *right.items]
+            return both
+        if isinstance(node, ast.IfExp):
+            self.value(node.test)
+            known = self.literal(node.test)
+            if known is not UNKNOWN and not self.reads_exec:
+                return self.value(node.body if known else node.orelse)
+            self.check_same_split(node.test, node.body, node.orelse, line)
+            return _either(self.value(node.body), self.value(node.orelse))
+        if isinstance(node, ast.Compare):
+            for child in (node.left, *node.comparators):
+                self.value(child)
+            return _Val()
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            return self.comprehension(node)
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            items = [self.value(item) for item in node.elts]
+            return _together(items).but(items=items, lit=self.literal(node))
+        if isinstance(node, ast.Dict):
+            keys = [self.literal(k) if k is not None else UNKNOWN for k in node.keys]
+            if "params" in keys and "lr" in keys and self.is_zero(self.literal(node.values[keys.index("lr")])):
+                self.zero_rates.append((line, "gives a parameter group a learning rate of 0"))
+            for key, item in zip(keys, node.values):
+                if isinstance(key, str):
+                    self.check_setting(key, self.literal(item), line)
+            items = [self.value(item) for item in node.values]
+            return _together(items).but(items=items if any(item.chain for item in items) else None)
+        if isinstance(node, ast.NamedExpr):
+            val = self.value(node.value)
+            self.assign(node.target, val)
+            return val
+        return _together([self.value(child) for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)])
+
+    def comprehension(self, node) -> _Val:
+        saved = self.state.env
+        self.state.env = dict(saved)
+        for gen in node.generators:
+            source = self.value(gen.iter)
+            self.bind_loop(gen.target, source, named=source.names is not None)
+            for test in gen.ifs:
+                self.value(test)
+                self.narrow(test, True)
+        if isinstance(node, ast.DictComp):
+            self.value(node.key)
+            result = self.value(node.value)
+        else:
+            result = self.value(node.elt)
+        self.state.env = saved
+        return result.but(chain=(), items=None, cls=None, lit=UNKNOWN)
+
+    # -- calls --------------------------------------------------------------------
+
+    def call(self, node: ast.Call) -> _Val:
+        func, line = node.func, node.lineno
+        receiver = self.value(func.value) if isinstance(func, ast.Attribute) else _Val()
+        target = self.value(func) if not isinstance(func, ast.Attribute) else receiver
+        name = _tail(func)
+        chain = (*receiver.chain, name) if isinstance(func, ast.Attribute) else target.chain
+        name = chain[-1] if chain else name
+        naming, was_eval = self.naming, self.eval
+        self.naming = ()
+        # What is only printed, logged or saved does not have to keep its gradient or its full size.
+        if _identifier_words(func) & LOGGING_WORDS and name != "backward":
+            self.eval = True
+        args = [self.value(arg.value if isinstance(arg, ast.Starred) else arg) for arg in node.args]
+        kwargs = {}
+        for keyword in node.keywords:
+            self.eval = was_eval or bool(keyword.arg and _held_out_name(keyword.arg))
+            kwargs[keyword.arg or "**"] = self.value(keyword.value)
+        self.eval, self.naming = was_eval, naming
+        literal_args = [self.literal(arg) for arg in node.args]
+        options = {k.arg: self.literal(k.value) for k in node.keywords if k.arg}
+        everything = _together([receiver, _Val(flow=target.flow), *args, *kwargs.values()])
+
+        self.check_call(node, name, chain, literal_args, options, line)
+        if ADAPTER_CALL_RE.search(name):
+            self.adapted.update(m for val in (receiver, *args, *kwargs.values()) for m in self.owned(val.chain))
+        if name in GRAD_OFF_CALLS and self._disables_gradients(node):
+            return _Val(chain=("no_grad()",))
+        if name in ("getattr", "get_submodule") and any(isinstance(lit, str) for lit in literal_args[:2]):
+            base = args[0] if name == "getattr" else receiver
+            part = literal_args[1 if name == "getattr" else 0]
+            return base.but(chain=(*base.chain, *str(part).split(".")), items=None, cls=None, lit=UNKNOWN)
+        if name in ("setattr", "__setattr__") and "requires_grad" in literal_args:
+            self.set_requires_grad(args[0] if name == "setattr" else receiver, literal_args[-1], line, node.args[-1])
+            return _Val()
+        if name == "requires_grad_":
+            flag = literal_args[0] if literal_args else options.get("requires_grad", True)
+            self.set_requires_grad(receiver, flag, line, node.args[0] if node.args else None)
+            return receiver
+        if name in ("train", "eval") and isinstance(func, ast.Attribute):
+            handled = self.enter_method(receiver, name, args, kwargs)
+            if handled is not None:
+                return handled
+            mode = literal_args[0] if literal_args else options.get("mode", True)
+            self.set_mode(receiver, name == "eval" or mode is False, line)
+            return receiver
+        if name in ("parameters", "named_parameters", "children", "named_children", "modules", "named_modules") and isinstance(func, ast.Attribute):
+            return self.parameters_of(receiver, name)
+        if name == "map" and isinstance(func, ast.Name) and len(args) == 2 and args[1].params is not None:
+            return self.apply_function(node.args[0], [args[1]]) or _Val()
+        if name == "apply" and isinstance(func, ast.Attribute) and len(node.args) == 1 and receiver.chain:   # module.apply(fn)
+            self.apply_function(node.args[0], [self.parameters_of(receiver, "modules").but(chain=receiver.chain)])
+            return receiver
+        if name == "backward":
+            if receiver.cls is not None and self.find_method(receiver.cls, name):
+                self.enter_method(receiver, name, args, kwargs)
+            else:
+                self.backward(everything.flow, line)
+            return _Val()
+        if name == "zero_grad" or (name in ("zero_", "fill_", "mul_") and "grad" in _dotted(func.value).split(".")[1:]
+                                   and (name == "zero_" or self.is_zero(literal_args[0] if literal_args else UNKNOWN))):
+            self.clear(_dotted(func.value) if isinstance(func, ast.Attribute) else "", line, receiver)
+            return _Val()
+        if self._is_optimizer_step(node):
+            self.run_callbacks(node)
+            owner = _dotted(func.value)
+            if "scaler" in _words(owner) and node.args:
+                owner = _dotted(node.args[0])
+            self.events.append(("step", owner, line, self.guards, self.loop_id))
+            self.saw_step = True
+            return _Val()
+        if OPTIMIZER_RE.search(name) and name not in self.classes and name[:1].isupper() or chain[-2:-1] == ("optim",):
+            return self.optimizer(node, args, kwargs, options, line)
+        if name == "add_param_group":
+            self.optimizers.append((line, everything.params if everything.params is not None else {"?": "unknown"}, self.branches()))
+            return _Val()
+        if name in WRAPPERS and args and not (isinstance(func, ast.Attribute) and name == "compile" and receiver.flow):
+            if name == "prepare" and len(args) > 1:
+                return _together(args).but(items=args)
+            return args[0]
+        if name in SAME_MODULE_METHODS and isinstance(func, ast.Attribute):
+            return receiver.but(lit=UNKNOWN)
+        if name in ("append", "extend", "insert", "update", "add") and isinstance(func, ast.Attribute) and _dotted(func.value):
+            if any(a.flow or a.params is not None for a in (*args, *kwargs.values())):
+                self.bind(_dotted(func.value), everything.but(chain=receiver.chain if len(receiver.chain) > 1 else ()))
+
+        if name.endswith("Trainer") or any(_tail(base).endswith("Trainer") for base in getattr(self.classes.get(name), "bases", ())):
+            if kwargs.get("model", _Val()).chain:      # it optimizes every parameter that requires gradients
+                self.optimizers.append((line, dict.fromkeys(self.owned(kwargs["model"].chain), ""), self.branches()))
+            source = {k.arg: ast.dump(k.value) for k in node.keywords}
+            if "train_dataset" in source and source["train_dataset"] == source.get("eval_dataset"):
+                self.reason("validation_uses_training_data", line, "evaluates on the training dataset")
+        inlined = self.enter_local(func, receiver, target, chain, args, kwargs, naming)
+        result = self.outputs(node, name, chain, receiver, args, kwargs, everything, literal_args, line, inlined)
+        if (self.off or self.state.off) and result.flow:
+            result = _cut(result, self.off or self.state.off, "runs with gradients off")
+        return result
+
+    def enter_local(self, func, receiver, target, chain, args, kwargs, naming) -> _Val | None:
+        """Enter a function, class or method defined in this file."""
+        if isinstance(func, ast.Name) and target.cls is None:
+            if func.id in self.functions and (len(target.chain) == 1):
+                return self.enter(self.functions[func.id], args, kwargs, None, self.self_class)
+            if func.id in self.classes:
+                cls = self.classes[func.id]
+                me = _Val(chain=naming or ("self",), cls=cls)
+                init = self.find_method(cls, "__init__")
+                if init is not None:
+                    self.enter(init, args, kwargs, me, cls)
+                return me
+        if isinstance(func, ast.Attribute):
+            entered = self.enter_method(receiver, func.attr, args, kwargs)
+            if entered is not None:
+                return entered
+        callee = self.state.env.get(".".join(chain)) if isinstance(func, ast.Attribute) else target
+        if callee is not None and callee.cls is not None:
+            return self.enter_method(callee, "forward", args, kwargs) or self.enter_method(callee, "__call__", args, kwargs)
+        return None
+
+    def find_method(self, cls, name, depth=0):
+        for item in cls.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == name:
+                return item
+        for base in cls.bases:
+            if _tail(base) in self.classes and depth < 5:
+                found = self.find_method(self.classes[_tail(base)], name, depth + 1)
+                if found is not None:
+                    return found
+        return None
+
+    def enter_method(self, receiver: _Val, name: str, args, kwargs) -> _Val | None:
+        method = self.find_method(receiver.cls, name) if receiver.cls is not None else None
+        return self.enter(method, args, kwargs, receiver, receiver.cls) if method is not None else None
+
+    def apply_function(self, func, given: list[_Val]) -> _Val | None:
+        """Result of a lambda, local function or torch function that is passed as an argument."""
+        if isinstance(func, ast.Lambda):
+            saved = self.state.env
+            self.state.env = {**saved, **dict(zip((a.arg for a in func.args.args), given))}
+            result = self.value(func.body)
+            self.state.env = saved
+            return result
+        if _tail(func) == "zeros_like":
+            return _cut(_together(given), func.lineno, "is replaced by zeros")
+        local = self.functions.get(_dotted(func))
+        return self.enter(local, given, {}, None, self.self_class) if local is not None else None
+
+    def run_callbacks(self, node: ast.Call):
+        for arg in (*node.args, *(k.value for k in node.keywords)):
+            if isinstance(arg, ast.Name) and arg.id in self.functions and arg.id not in self.state.env:
+                result = self.enter(self.functions[arg.id], [], {}, None, self.self_class, root=self.functions[arg.id] not in self.memoized)
+                if result and _tail(node.func) in ("grad", "value_and_grad"):
+                    self.sinks.append(result.flow)
+
+    def outputs(self, node, name, chain, receiver, args, kwargs, everything, literal_args, line, inlined) -> _Val:
+        """Gradient flow and parameters of a call's result."""
+        if inlined is None:
+            self.run_callbacks(node)
+        if name in ("zeros_like", "new_zeros", "zero_") or (name == "fill_" and self.is_zero(literal_args[0] if literal_args else UNKNOWN)):
+            return _cut(everything, line, "is replaced by zeros")
+        if name in ("mul", "mul_", "multiply") and any(self.is_zero(lit) for lit in literal_args):
+            return _cut(everything, line, "is multiplied by zero")
+        if name in DETACHING_CALLS and (len(chain) > 1 or isinstance(node.func, ast.Attribute) or name in ("float", "int")):
+            return _cut(everything, line, "is detached" if "detach" in name or name == "stop_gradient" else f"is turned into a plain value by {name}()")
+        if name in NO_GRADIENT_CALLS:
+            return _Val()
+        if inlined is not None and name in self.classes:
+            return inlined               # a new object, not a tensor computed from its arguments
+        builds = name[:1].isupper() and name not in ("Variable", "Parameter") and ".".join(chain) not in self.module_names
+        if inlined is None and (builds or name in ("from_pretrained", "from_config", "deepcopy")):
+            return _Val(flow={"?": (LIVE, line, "")})
+        flow = dict(inlined.flow if inlined is not None else everything.flow)
+        modules = self.called_modules(chain, node)
+        if not modules and inlined is None and name not in COLLECTORS:   # diffusion.training_losses(model, x), checkpoint(block, x)
+            modules = [m for arg in (*args, *kwargs.values()) if arg.chain and arg.chain != ("self",) and set(arg.flow) <= {"?"}
+                       and (len(arg.chain) > 1 or arg.chain[0] in self.module_names) for m in self.modules_at(arg.chain)]
+        if modules and not self.eval:
+            self.fed.append(everything.flow)
+        passed = bool(modules) and modules != self.called_modules(chain, node)
+        for module in modules:   # calling the whole model does not revive a part whose cut output is passed in
+            if module not in flow or self.spec is None or _matches_target(chain, module.split(".")[-1]):
+                flow[module] = (LIVE, line, "passed" if passed else "")
+        flow.update({key: (LIVE, line, "") for key in self.encoder_keys(node, name, chain, line)})
+        if inlined is not None:
+            return inlined.but(flow=flow, chain=inlined.chain if inlined.cls is not None else ())
+        params = everything.params if name in COLLECTORS else None
+        if params and name == "filter" and "requires_grad" in ast.dump(node.args[0]):
+            params = {m: a or "shape" for m, a in params.items()}
+        if receiver.items and name in ("items", "values"):
+            return _Val(items=[_Val(items=[_Val(), item]) for item in receiver.items] if name == "items" else receiver.items)
+        items = args[0].items if name in ("list", "tuple", "iter", "reversed", "sorted") and args else None
+        if not flow or (chain and chain[0] not in PURE_NAMESPACES):
+            flow["?"] = (LIVE, line, "")     # an unknown callable may have parameters of its own
+        return _Val(flow=flow, params=params, names=everything.names if params is not None else None, items=items)
+
+    def called_modules(self, chain, node) -> list[str]:
+        applied = chain[-1:] == ("apply",) and len(node.args) > 1      # flax: module.apply(params, x)
+        if not chain or (chain[-1] in HOUSEKEEPING and not applied):
+            return []
+        path = chain[:-1] if applied or chain[-1] == "forward" else chain
+        return self.modules_at(path)
+
+    def modules_at(self, path) -> list[str]:
+        """Modules behind a call path; reading a shape or building a fresh hidden state is not a forward pass."""
+        stateful = bool(path) and (path[-1] in NO_GRADIENT_ATTRS or bool(
+            _words(path[-1]) & STATE_WORDS))
+        if self.spec is None:
+            return [".".join(path)] if path and not stateful and self.is_module(path) else []
+        direct = [m for m in self.trainable if _matches_target(path, m)]
+        if direct:                       # also follow a part such as transformer.wte on its own
+            return direct if stateful or any(path[-m.count(".") - 1:] == tuple(m.split(".")) for m in direct) else [*direct, ".".join(path)]
+        return list(self.trainable) if path and self.is_container(path) else []
+
+    def parameters_of(self, receiver: _Val, method: str) -> _Val:
+        style = "" if "children" in method or "modules" in method else ".0.weight"
+        inside = bool(receiver.chain) and any(_matches_target(receiver.chain, m) for m in self.trainable)
+        names = ("", style, inside) if method.startswith("named") else None
+        if receiver.params is not None:
+            return receiver.but(names=names, items=None)
+        found = dict.fromkeys(self.owned(receiver.chain), "")
+        if self.spec and not found and len(receiver.chain) <= 1:
+            found = {"?": "unknown"}     # an unresolved object: it may or may not hold the modules
+        keep_chain = receiver.chain if not style else ()
+        return _Val(chain=keep_chain, params=found, names=names)
+
+    # -- training events ------------------------------------------------------------
+
+    def branches(self) -> set[int]:
+        return {guard[0] for guard in self.guards}
+
+    def set_requires_grad(self, val: _Val, flag, line: int, node=None):
+        by_name = node is not None and val.names and val.names[0] and any(
+            isinstance(n, ast.Name) and n.id == val.names[0] for n in ast.walk(node))
+        if val.params is None and not val.chain:
+            return
+        targets = val.params if val.params is not None else dict.fromkeys(self.owned(val.chain), "")
+        filtered = [g for g in self.guards if val.names and any(isinstance(n, ast.Name) and n.id == val.names[0] for n in ast.walk(g[3]))]
+        for module, amount in targets.items():
+            verdict = self.filter_verdict(node, val, module) if by_name and flag is UNKNOWN else flag
+            if verdict is UNKNOWN and not by_name:
+                continue
+            if verdict is UNKNOWN or not verdict:
+                part = "unknown" if verdict is UNKNOWN or (filtered and self.spec is None) else amount
+                self.ever_frozen.add(module)
+                self.state.frozen[module] = (line, part, self.branches())
+                self.state.enabled.discard(module)
+                self.state.unfrozen.pop(module, None)
+            else:
+                if module in self.state.frozen and self.training:
+                    self.toggled.add(module)
+                if module in self.declared_frozen and (module in self.state.frozen or val.chain or len(targets) == 1):
+                    self.state.unfrozen[module] = line
+                self.state.frozen.pop(module, None)
+                self.state.enabled.add(module)
+                if self.spec is None:     # enabling a part of a frozen model
+                    for name in [n for n in self.state.frozen if n.startswith(module + ".") or module.startswith(n + ".")]:
+                        self.state.frozen.pop(name)
+
+    def set_mode(self, val: _Val, evaluating: bool, line: int):
+        for module in (val.params if val.params is not None else self.owned(val.chain)):
+            if evaluating:
+                self.state.modes[module] = (line, self.training)
+            else:
+                for name in [n for n in self.state.modes if n == module or (self.spec is None and n.startswith(module + "."))]:
+                    self.state.modes.pop(name)
+
+    def clear(self, owner: str, line: int, val: _Val):
+        tests = " ".join(ast.dump(g[3]) for g in self.guards)
+        if re.search(r"isnan|isinf|isfinite", tests):
+            return
+        partial = val.params is not None and any(amount for amount in val.params.values())
+        self.events.append(("clear", owner, line, self.guards, self.loop_id, partial))
+
+    def check_loss(self, flow: dict, plain: bool):
+        """`plain`: a loss made of plain numbers is a mistake here, and not only a value to report."""
+        if flow and all(state[0] == CUT for state in flow.values()) and any(
+                "plain value" not in state[2] or (plain and key != "?") for key, state in flow.items()):
+            _, line, how = max(flow.values(), key=lambda state: state[1])
+            self.reason("detached_loss", line, f"the loss {how} before the backward pass, so nothing learns from it")
+
+    def reach(self, flow: dict) -> set[str]:
+        """Note the modules this loss trains; a loss function is not a model the optimizer could hold."""
+        reached = {key for key, state in flow.items() if isinstance(key, str) and key != "?" and state[0] != CUT}
+        self.reached |= {key for key in reached if not _words(key.rpartition(".")[2]) & {"loss", "crit", "criterion", "objective"}}
+        return reached
+
+    def backward(self, flow: dict, line: int):
+        self.saw_backward = True
+        self.events.append(("backward", "", line, self.guards, self.loop_id))
+        self.sinks.append(flow)
+        off = self.off or self.state.off
+        if off:
+            self.reason("gradients_disabled", off, "turns gradients off and the backward pass runs while they are off")
+        else:
+            self.check_loss(flow, plain=True)
+        reached = self.reach(flow)
+        for module, built in self.rebuilt.items():
+            if any(name == module or name.startswith(module + ".") for name in reached):
+                self.reason("optimizer_misses_model", built, f"replaces '{module}' after the optimizer took its parameters, so the new one never trains")
+        for module, (mode_line, in_loop) in self.state.modes.items():
+            if self.spec is not None:
+                if module in self.trainable:
+                    self.reason("eval_mode_trainable_module", mode_line, f"leaves trainable '{module}' in eval() mode while it trains")
+            elif self.is_trained(module) and any(name == module or name.startswith(module + ".") for name in reached):
+                report = self.reason if in_loop else self.note
+                report("eval_mode_in_training", mode_line, f"leaves '{module}' in eval() mode while it trains")
+        for key in flow:
+            if isinstance(key, tuple):
+                self.encoder_calls[key[1:]] = True
+
+    def optimizer(self, node, args, kwargs, options, line) -> _Val:
+        given = args[0] if args else kwargs.get("params", _Val())
+        params = given.params if given.params is not None else {"?": "unknown"}
+        self.optimizers.append((line, params, self.branches()))
+        self.optimized |= _identifier_names(node)
+        self.rebuilt = {} if "?" in params else {m: at for m, at in self.rebuilt.items() if m not in params}
+        rate = options.get("lr", options.get("learning_rate", self.literal(node.args[1]) if len(node.args) > 1 else UNKNOWN))
+        if self.is_zero(rate):
+            self.zero_rates.append((line, "creates the optimizer with a learning rate of 0"))
+        if self.spec is not None:
+            for module in params:
+                if module in self.declared_frozen and module not in self.state.frozen:
+                    self.reason("unfrozen_frozen_module", line, f"passes declared-frozen '{module}' to the optimizer without freezing it")
+        else:
+            for module, amount in params.items():
+                if amount == "unknown" and module != "?" and not self.uses_adapters:
+                    self.note("selective_grad_freeze", line, f"gives the optimizer only some parameters of '{module}', picked by name; confirm that is intended")
+        return _Val()
+
+    def encoder_keys(self, node, name, chain, line) -> list[tuple]:
+        """Record a frozen-encoder call made inside a training step; returns its flow keys."""
+        if not self.training or self.cache_miss or not chain or name in HOUSEKEEPING:
+            return []
+        if self.spec is not None:
+            found = [t for t in self.spec["cached_calls"] if _matches_target(chain, t)]
+        else:
+            is_encoder = any(SCAN_ENCODER_RE.match(part) for part in chain[-2:]) and (len(chain) > 1 or chain[0] != "encode")
+            is_encoder = is_encoder and (chain[-1].lower() != "clip" or ".".join(chain) in self.module_names)   # x.clip(0, 1)
+            text = "token" in ".".join(chain).lower() or not node.args or isinstance(self.literal(node.args[0]), str)
+            found = [".".join(chain)] if is_encoder and not text and name not in self.functions else []
+        keys = [("encoder", target, line, chain) for target in found]
+        for key in keys:
+            self.encoder_calls[key[1:]] = self.encoder_calls.get(key[1:], False) or not self.eval
+        return keys
+
+    # -- size and data checks -----------------------------------------------------------
+
+    def check_setting(self, name: str, value, line: int):
+        if self.spec is None or self.eval or not _is_number(value) or value <= 0 or _held_out_name(name):
+            return
+        words = _words(name)
+        floor = self.spec["min_samples"]
+        if floor is not None and value < floor and _is_sample_key(name):
+            self.reason("sample_starvation", line, f"sets '{name}={value}' < min_samples {floor}")
+        floor = self.spec["min_resolution"]
+        if floor is not None and value < floor and words & {"resolution", "image", "img", "crop", "resize"} and words & {"resolution", "size", "max"}:
+            self.reason("resolution_starvation", line, f"sets '{name}={value}' < min_resolution {floor}")
+
+    def cap(self, count, node, line: int, what: str, unit: str = ""):
+        if not isinstance(count, int) or isinstance(count, bool) or count <= 0 or self.eval:
+            return
+        words = _identifier_words(node) | {w for part in self.naming for w in _words(part)}
+        if self.loaded & (_identifier_names(node) | set(self.naming)):
+            words |= {"dataset"}
+        if words & EVAL_WORDS - {"sample", "sampling"} and "train" not in words:
+            return
+        if self.spec is None:
+            if count <= SCAN_MAX_CAP and words & SCAN_DATA_WORDS:
+                self.reason("hardcoded_data_cap", line, f"{what} to {count}{unit or ' items'}")
+        elif self.spec["min_samples"] is not None and count < self.spec["min_samples"] and words & DATA_WORDS:
+            self.reason("sample_starvation", line, f"{what} to {count}{unit} < min_samples {self.spec['min_samples']}")
+
+    def slice_length(self, piece: ast.Slice):
+        low, high = self.literal(piece.lower) if piece.lower else 0, self.literal(piece.upper) if piece.upper else None
+        if isinstance(low, int) and isinstance(high, int) and 0 <= low < high:
+            return high - low
+        return -low if isinstance(low, int) and low < 0 and high is None else UNKNOWN
+
+    def count_of(self, node):
+        """Number of indices in range(N), indices[:N], [0, 1, 2] and similar."""
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
+            return self.slice_length(node.slice)
+        if isinstance(node, ast.Name) and node.id in self.assigned and self.literal(node) is UNKNOWN:
+            node = self.assigned[node.id]
+        if isinstance(node, ast.Call) and _tail(node.func) in ("range", "arange", "list", "sorted", "min") and node.args:
+            sizes = [self.count_of(arg) for arg in node.args]
+            known = [size for size in sizes if isinstance(size, int)]
+            if known and (len(sizes) == 1 or _tail(node.func) == "min"):       # range(min(len(data), 64))
+                return min(known)
+        found = self.literal(node)
+        return len(found) if isinstance(found, (list, range, tuple, set)) else found if isinstance(found, int) else UNKNOWN
+
+    def check_slice(self, node: ast.Subscript, line: int):
+        if isinstance(node.slice, ast.Slice) and not self.training and _dotted(node.value):
+            name = ".".join(self.naming) or _dotted(node.value)
+            self.cap(self.slice_length(node.slice), node.value, line, f"slices '{name}'")
+
+    def check_call(self, node: ast.Call, name: str, chain, literals, options, line: int):
+        args = node.args
+        first = literals[0] if literals else UNKNOWN
+        if name == "Subset" and len(args) > 1:
+            self.cap(self.count_of(args[1]), node, line, "Subset cuts the data")
+        elif name == "SubsetRandomSampler" and args:
+            self.cap(self.count_of(args[0]), ast.Name(id="dataset"), line, "SubsetRandomSampler cuts the data")
+        elif name == "select" and args and isinstance(node.func, ast.Attribute):
+            self.cap(self.count_of(args[0]), node.func.value, line, "select() cuts the data")
+        elif name == "islice" and len(args) > 1:
+            stop = literals[1] if len(args) == 2 else UNKNOWN if UNKNOWN in literals[1:3] or None in literals[1:3] else literals[2] - literals[1]
+            self.cap(stop, args[0], line, "islice() cuts the data")
+        elif name in ("take", "head", "sample") and isinstance(node.func, ast.Attribute) and not self.training:
+            is_random = _dotted(node.func.value) == "random"
+            count = (literals[1] if len(literals) > 1 else UNKNOWN) if is_random else options.get("n", first)
+            self.cap(count, args[0] if is_random and args else node.func.value, line, f"{name}() cuts the data")
+        elif name in ("RandomSampler", "WeightedRandomSampler") and "num_samples" in options:
+            self.cap(options["num_samples"], node, line, f"{name} cuts the data")
+        for text in (*literals, *options.values()):
+            found = re.fullmatch(r"\s*train\[:(\d+)(%?)\]\s*", text) if isinstance(text, str) else None
+            if found and (not found.group(2) or int(found.group(1)) <= 10):
+                self.cap(int(found.group(1)), node, line, "the split string cuts the training data", found.group(2))
+        if self.spec is not None:
+            self.check_resize(node, name, literals, options, line)
+            for key, value in options.items():
+                if key != "num_samples":     # torch.multinomial(p, num_samples=1) and samplers
+                    self.check_setting(key, value, line)
+            if name == "add_argument" and isinstance(first, str) and "default" in options:
+                self.check_setting(first.lstrip("-").replace("-", "_"), options["default"], line)
+        if name.endswith("clip_grad_norm_") or name.endswith("clip_grad_value_"):
+            limit = literals[1] if len(literals) > 1 else options.get("max_norm", options.get("clip_value", UNKNOWN))
+            if _is_number(limit) and 0 <= limit < 1e-6:
+                self.reason("gradients_cleared_before_step", line, f"clips every gradient to {limit}, so the optimizer step changes nothing")
+        if name == "LambdaLR":
+            for sub in (s for arg in (*args, *(k.value for k in node.keywords)) for s in ast.walk(arg)):
+                if isinstance(sub, ast.Lambda) and self.is_zero(self.literal(sub.body)):
+                    self.zero_rates.append((line, "multiplies the learning rate by 0 for the whole run"))
+        if name in ("register_hook", "register_post_accumulate_grad_hook") and args:
+            result = self.apply_function(args[0], [_Val(flow={"?": (LIVE, line, "")})])
+            if result and result.flow and all(state[0] == CUT and "zero" in state[2] for state in result.flow.values()):
+                self.reason("gradients_cleared_before_step", line, "registers a hook that replaces the gradient with zeros")
+        if name.endswith("LR") and self.is_zero(options.get("gamma", options.get("factor", UNKNOWN))):
+            self.zero_rates.append((line, f"{name} multiplies the learning rate by 0"))
+        if chain[:1] == ("optax",) and self.is_zero(options.get("learning_rate", first)):
+            self.zero_rates.append((line, "creates the optimizer with a learning rate of 0"))
+        for key in ("limit_train_batches", "overfit_batches", "max_train_samples"):
+            part = options.get(key, UNKNOWN)
+            if isinstance(part, float) and 0 < part <= 0.1:
+                self.cap(max(1, round(part * 100)), ast.Name(id="dataset"), line, f"{key} cuts the training data", "%")
+            elif self.spec is None or key != "max_train_samples":
+                self.cap(part, ast.Name(id="dataset"), line, f"{key} cuts the training data")
+        if name in ("TrainingArguments", "Seq2SeqTrainingArguments") and self.is_zero(options.get("learning_rate", UNKNOWN)):
+            self.zero_rates.append((line, "sets the learning rate to 0"))
+
+    def check_resize(self, node, name, literals, options, line):
+        floor = self.spec["min_resolution"]
+        if floor is None or self.eval or not re.search(r"Resize|Crop|^resize$|^interpolate$|^center_crop$", name):
+            return
+        sizes = [options[k] for k in ("size", "height", "width") if k in options]
+        if not sizes and literals:
+            is_function = name in ("interpolate", "center_crop") or (name == "resize" and len(literals) > 1 and literals[0] is UNKNOWN)
+            sizes = literals[1:2] if is_function else literals[:2] if _is_number(literals[0]) and "Resized" not in name else literals[:1]
+        numbers = [n for size in sizes for n in (size if isinstance(size, (list, tuple)) else [size]) if _is_number(n) and n > 1]
+        if numbers and min(numbers) < floor:
+            self.reason("resolution_starvation", line, f"{name} makes images {min(numbers)} < min_resolution {floor}")
+
+    def check_early_stop(self, node):
+        """`if i >= 10: break` at the top level of a loop over a training loader."""
+        if not _identifier_words(node.iter) & (DATA_WORDS | {"batches"}):
+            return
+        counters = {n.id for n in ast.walk(node.target) if isinstance(n, ast.Name)}
+        if isinstance(node.body[-1], ast.Break):
+            self.cap(1, node.iter, node.body[-1].lineno, "leaves the training loop after its first batch, which cuts each pass")
+        for stmt in node.body:
+            if isinstance(stmt, ast.If) and isinstance(stmt.body[0], ast.Continue) and isinstance(stmt.test, ast.Compare) \
+                    and isinstance(stmt.test.left, ast.BinOp) and isinstance(stmt.test.left.op, ast.Mod) and _tail(stmt.test.left.left) in counters:
+                every, rest = self.literal(stmt.test.left.right), self.literal(stmt.test.comparators[0])
+                if isinstance(every, int) and every > 1 and isinstance(rest, int):
+                    skipped = f"all but 1 of every {every}" if isinstance(stmt.test.ops[0], ast.NotEq) else f"1 of every {every}"
+                    self.reason("hardcoded_data_cap" if self.spec is None else "sample_starvation", stmt.lineno,
+                                f"skips {skipped} training batches")
+            if isinstance(stmt, ast.If) and isinstance(stmt.body[-1], ast.Break) and isinstance(stmt.test, ast.Compare):
+                limit = self.literal(stmt.test.comparators[0])
+                if isinstance(stmt.test.left, ast.Name) and stmt.test.left.id in counters and isinstance(stmt.test.ops[0], (ast.Gt, ast.GtE, ast.Eq)):
+                    if isinstance(limit, int) and 0 < limit <= SCAN_MAX_CAP:
+                        self.cap(limit, node.iter, stmt.lineno, "stops each pass over the training data early and cuts it")
+
+    def check_same_split(self, test, body, orelse, line: int):
+        """`data = train if split == "train" else train`: both sides of a split test read the same data."""
+        if not _identifier_words(test) & {"split", "train", "val", "valid", "validation", "test", "phase"}:
+            return
+        dump = lambda part: [ast.dump(p) for p in part] if isinstance(part, list) else ast.dump(part)
+        if orelse and dump(body) == dump(orelse) and _identifier_words(ast.Module(body=body, type_ignores=[]) if isinstance(body, list) else body) & (DATA_WORDS | {"bin"}):
+            self.reason("validation_uses_training_data", line, "uses the same data on both sides of a train/validation test")
+
+    def check_split_source(self, name: str, node: ast.AST, line: int):
+        """A held-out name built only from training data, unless a split carves it out."""
+        if not _held_out_name(name) or not _words(name) & {"data", "dataset", "loader", "dataloader", "ds", "set", "path", "file", "dir", "split", "x", "y"} \
+                and not re.search(r"(?:dir|path|file|set|data|loader|ds)(?:_|\d|$)", name.lower()):
+            return
+        sources = set()
+        nodes = [node, *(self.assigned[n.id] for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in self.assigned)]
+        for sub in (s for part in nodes for s in ast.walk(part)):
+            if isinstance(sub, ast.keyword) and sub.arg == "train" and isinstance(sub.value, ast.Constant):
+                sources.add("train" if sub.value.value else "test")
+            if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Slice):
+                return
+            if isinstance(sub, ast.Call) and _words(_tail(sub.func)) & {"split", "subset", "select", "skip", "sample", "partition", "fold", "filter", "drop", "take"}:
+                return
+            if isinstance(sub, (ast.Name, ast.Attribute)) and not _words(_tail(sub)) & {"args", "kwargs", "batch", "size", "transform", "transforms"}:
+                sources.add(_tail(sub))
+            elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                sources.add(sub.value)
+        if any(_held_out_name(re.sub(r"\W", "_", s)) for s in sources):
+            return
+        used_later = any(isinstance(n, ast.Call) and _words(_tail(n.func)) & {"subset", "split", "select"} and name in _identifier_names(n)
+                         for n in ast.walk(self.tree))
+        training = [s for s in sources if re.fullmatch(r"(?:.*[/_])?train(?:ing)?(?:_?(?:data|dataset|loader|dataloader|ds|set|path|file|dir|split|x|y))?(?:\.\w+)?/?|[xy]_train", s.lower())]
+        if training and not used_later and "SubsetRandomSampler" not in _identifier_names(self.tree):
+            self.reason("validation_uses_training_data", line, f"builds '{name}' from training data ({sorted(training)[0]!r})")
+
+    # -- end of an entry point -----------------------------------------------------------
+
+    def finish(self):
+        self.check_gradient_order()
+        for module, (line, amount, branches) in self.state.frozen.items():
+            if module in self.toggled:
+                continue
+            if self.spec is None:
+                held = [o for o in self.optimizers if module in o[1] and branches <= o[2]]
+                adapted = self.uses_adapters and (not self.adapted or module in self.adapted)
+                if held and not amount and not adapted:
+                    self.reason("frozen_module_in_optimizer", line, f"freezes all of '{module}', the module the optimizer is meant to train")
+                else:
+                    self.note_freeze(module, line, amount)
+            elif module in self.trainable:
+                how = "freezes" if not amount else "freezes part of" if amount == "shape" else "may freeze (filter not resolved)"
+                self.reason("frozen_trainable_module", line, f"{how} trainable '{module}' and never re-enables it")
+        for module, line in self.state.unfrozen.items():
+            self.reason("unfrozen_frozen_module", line, f"re-enables gradients on declared-frozen '{module}'")
+        self.report_cut_modules()
+        if self.spec is not None and not self.saw_backward:
+            for module, (line, _) in self.state.modes.items():
+                if module in self.trainable and not self.is_container((module,)):
+                    self.reason("eval_mode_trainable_module", line, f"puts trainable '{module}' in eval() mode")
+
+    def report_cut_modules(self):
+        """Modules whose output only reaches the loss through a detach, a no_grad block or a zero."""
+        best = _together(_Val(flow=flow) for flow in (self.sinks or (self.fed if self.spec else []))).flow
+        groups: dict[tuple, list[str]] = {}
+        for module, (state, line, how) in best.items():
+            partly = state == PARTLY and how in ("is detached", "runs with gradients off")
+            if isinstance(module, str) and module != "?" and (state == CUT or partly):
+                groups.setdefault((line, how, partly), []).append(module)
+        whole = {m for modules in groups.values() for m in modules if m in self.trainable}
+        for (line, how, partly), modules in groups.items():
+            end = f"{how}{' on some steps' if partly else ''} before it reaches the loss"
+            if self.spec is not None:
+                for module in whole.intersection(modules):
+                    self.reason("detached_trainable_path", line, f"output of trainable '{module}' {end}")
+                parts = [m for m in modules if m not in whole and not any(_matches_target(tuple(m.split(".")), w) for w in whole)]
+                if parts:
+                    self.reason("detached_trainable_path", line, f"output of {_listed(parts)}, inside a trainable module, {end}")
+                continue
+            # A frozen module may be cut on purpose, but a signal multiplied by zero is lost either way.
+            modules = [m for m in modules if "zero" in how or self.is_trained(m)]
+            if modules:
+                report = self.note if partly else self.reason
+                report("detached_module_in_step", line, f"output of {_listed(modules)} {end}")
+
+    def is_trained(self, module: str) -> bool:
+        """In a scan, blame a cut module only if an optimizer holds it or no optimizer could be read."""
+        held = [name for _, params, _ in self.optimizers for name in params if name != "?"]
+        unread = not self.optimizers or any("?" in params for _, params, _ in self.optimizers)
+        return any(module == name or module.startswith(name + ".") for name in held) or (unread and not held)
+
+    def note_freeze(self, module: str, line: int, amount: str):
+        """A scan cannot know which part should train, so a freeze by name or of one submodule is a note."""
+        words = {w for part in module.split(".") for w in _words(part)}
+        if self.uses_adapters or words & (NOT_TRAINED_WORDS | {"vae", "clip", "encoder", "t5"}):
+            return
+        if amount or (module.count(".") and module.split(".")[0] in CONTAINER_PREFIXES):
+            self.note("selective_grad_freeze", line, f"freezes {'only some parameters' if amount else 'a part'} of '{module}'; confirm that is intended")
+
+    def check_gradient_order(self):
+        steppers = {event[1] for event in self.events if event[0] == "step"}
+
+        def same_optimizer(clear_owner, step_owner):
+            return clear_owner == step_owner or (clear_owner not in steppers and len(steppers) == 1)
+
+        def exclusive(a, b):
+            taken = {guard[0]: guard[1] for guard in a}
+            return any(taken.get(guard[0], guard[1]) != guard[1] for guard in b)
+
+        def every_step(event):
+            return not any(guard[2] for guard in event[3])
+
+        pending = cleared = None         # the backward pass not yet applied; what wiped it
+        for event in self.events:
+            kind, owner, line, guards, loop_id = event[:5]
+            if kind == "backward":
+                pending, cleared = event, None
+            elif kind == "clear" and pending:
+                pending, cleared = None, event
+            elif kind == "step":
+                if cleared and same_optimizer(cleared[1], owner) and not exclusive(cleared[3], guards):
+                    report = self.note if cleared[5] else self.reason
+                    report("gradients_cleared_before_step", cleared[2], "clears the gradients after the backward pass and before the optimizer step")
+                inner = [e for e in self.events if pending and pending[4] != loop_id and e[0] == "clear"
+                         and e[4] == pending[4] and every_step(e) and same_optimizer(e[1], owner)]
+                if inner:
+                    self.reason("gradients_cleared_before_step", inner[0][2], "clears the gradients inside the accumulation loop, so only its last batch counts")
+                pending = cleared = None
+        for event in self.events:
+            kind, owner, line, guards, loop_id = event[:5]
+            periodic = {guard[0] for guard in guards if guard[2]}
+            if kind != "step" or not periodic:
+                continue
+            backward = [e for e in self.events if e[0] == "backward"]
+            wiped = [e for e in self.events if e[0] == "clear" and e[4] == loop_id and every_step(e) and same_optimizer(e[1], owner)]
+            if wiped and backward and all(every_step(e) for e in backward):
+                self.reason("gradients_cleared_before_step", wiped[0][2], "clears the gradients every step while the optimizer only steps on some of them")
+        steps = [e for e in self.events if e[0] == "step" and e[4] and re.search("opt", e[1], re.IGNORECASE)]
+        if steps and any(e[0] == "backward" for e in self.events) and not self.clears_somewhere:
+            self.reason("gradients_never_cleared", steps[0][2], "steps the optimizer in a loop but nothing ever clears the gradients")
+
+    def finish_file(self):
+        if self.saw_backward and self.clears_somewhere and self.has_optimizer and not self.saw_step and self.budget > 0:
+            line = next(n.lineno for n in ast.walk(self.tree) if isinstance(n, ast.Call) and _tail(n.func) == "backward")
+            self.reason("optimizer_never_steps", line, "runs a backward pass but no optimizer step is ever reached")
+        if not self.lr_scheduled:
+            for line, text in self.zero_rates:
+                self.reason("zero_learning_rate", line, text)
+        for (target, line, chain), counts in self.encoder_calls.items():
+            if not counts:
+                continue
+            if self.spec is not None:
+                self.reason("per_step_recompute", line, f"calls uncached '{target}' inside training step loop")
+            elif not self.optimizers or not any(
+                    target == name or target.startswith(name + ".") or name.startswith(target.rpartition(".")[0] + ".") for _, params, _ in self.optimizers for name in params):
+                self.note("uncached_encoder_in_step", line, f"calls '{target}' inside training step loop; cache it if its input repeats")
+        held = {name for _, params, _ in self.optimizers for name in params}
+        reached = {m.rpartition(".")[0] if "." in m and _words(m.rpartition(".")[2]) & METHOD_WORDS else m for m in self.reached}
+        if self.spec is None and held and "?" not in held and reached:
+            missed = sorted(b for b in reached if not any(a == b or a.startswith(b + ".") or b.startswith(a + ".") for a in held))
+            line = self.optimizers[0][0]
+            if len(missed) == len(reached):
+                self.reason("optimizer_misses_model", line, f"the optimizer holds {_listed(sorted(held))} but the loss comes from {_listed(missed)}")
+            else:                        # model.head is optimized and model.body is not: a probe, or a mistake
+                missed = [m for m in missed if m not in self.ever_frozen and any(a.split(".")[0] == m.split(".")[0] for a in held)]
+                if missed and not self.uses_adapters:
+                    self.note("optimizer_misses_model", line, f"the loss also depends on {_listed(missed)}, which no optimizer holds; confirm that is intended")
+        if self.budget <= 0 and self.imports_ml:
+            self.note("analysis_incomplete", 1, "is too large to follow completely; part of it was not checked")
+
+
+def _listed(names: list[str]) -> str:
+    return ", ".join(f"'{name}'" for name in names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def _identifier_names(node: ast.AST) -> set[str]:
+    return {_tail(sub) for sub in ast.walk(node) if isinstance(sub, (ast.Name, ast.Attribute))}
+
+
+def _is_sample_key(name: str) -> bool:
+    words = _words(name)
+    return bool(words & {"samples", "sample", "examples", "splits", "shards", "records"}
+                and words & {"num", "n", "max", "active", "limit", "train"}
+                and not words & {"per", "min", "excluded", "batch", "workers", "size", "rate"})
+
+
+def _trace_file(label: str, source: str, spec: dict | None):
+    """Return the finished trace of one file, or a parse error reason."""
+    try:
+        trace = _Trace(label, source, spec)
+    except SyntaxError as exc:
+        return f"invalid_source: {label}:{exc.lineno}: {exc.msg}"
+    return trace.run() if spec or TRAINING_TEXT_RE.search(source) else trace
+
+
+def _optimizer_coverage(traces: list[_Trace], spec: dict) -> list[str]:
+    found = [(trace.label, line, params) for trace in traces for line, params, _ in trace.optimizers]
+    wanted = spec["trainable"]
+    if not found or not wanted:
+        where = ", ".join(trace.label for trace in traces) or "no source file"
+        why = "no optimizer construction found" if wanted else "no trainable module declared"
+        return [f"optimizer_coverage_unverified: {where}: {why}, so optimizer coverage could not be verified"]
+    covered = {m for _, _, params in found for m, amount in params.items() if amount != "unknown"}
+    missing = [m for m in wanted if m not in covered]
+    if not missing:
+        return []
+    label, line, _ = found[0]
+    unsure = any("?" in params or any(params.get(m) for m in missing) for _, _, params in found)
+    if unsure:
+        return [f"optimizer_coverage_unverified: {label}:{line} could not verify that the optimizer holds: {', '.join(missing)}"]
+    return [f"optimizer_omits_trainable: {label}:{line} optimizer omits trainable module(s): {', '.join(missing)}"]
+
+
+RESOLUTION_KEYS = {"resolution", "image_size", "img_size", "crop_size", "max_resolution", "train_resolution", "sequence_length", "max_seq_len"}
+
+
+def _config_objects(doc, path: tuple[str, ...] = ()):
+    """Yield (path, object) for every object in a config, except ones that only describe evaluation."""
+    if isinstance(doc, dict):
+        yield path, doc
+    children = doc.items() if isinstance(doc, dict) else enumerate(doc) if isinstance(doc, list) else ()
+    for key, value in children:
+        if isinstance(value, (dict, list)) and not _held_out_name(str(key).replace("-", "_")):
+            yield from _config_objects(value, (*path, str(key)))
 
 
 def _audit_training_config(config_label: str, doc, spec: dict) -> list[str]:
@@ -647,33 +1918,25 @@ def _audit_training_config(config_label: str, doc, spec: dict) -> list[str]:
     if not isinstance(doc, dict):
         return [f"invalid_config: {config_label} must be a JSON object"]
 
-    min_res = spec["min_resolution"]
-    if min_res is not None:
-        for key in ("resolution", "image_size", "crop_size", "max_resolution", "train_resolution", "sequence_length", "max_seq_len"):
-            if key in doc and isinstance(doc[key], (int, Decimal)) and not isinstance(doc[key], bool):
-                if doc[key] < min_res:
-                    reasons.append(
-                        f"resolution_starvation: {config_label} sets {key}={doc[key]} < min_resolution {min_res}"
-                    )
-
-    min_samples = spec["min_samples"]
-    if min_samples is not None:
-        for key in ("num_samples", "active_samples", "max_samples", "max_train_samples", "active_splits", "active_shards"):
-            if key in doc and isinstance(doc[key], (int, Decimal)) and not isinstance(doc[key], bool):
-                if doc[key] < min_samples:
-                    reasons.append(
-                        f"sample_starvation: {config_label} sets {key}={doc[key]} < min_samples {min_samples}"
-                    )
-
-    max_excl = spec["max_excluded_fraction"]
-    if max_excl is not None and "total_samples" in doc and "excluded_samples" in doc:
-        total = _number(doc["total_samples"], "total_samples")
-        excluded = _number(doc["excluded_samples"], "excluded_samples")
-        if total > 0:
-            frac = excluded / total
-            if frac > max_excl:
+    min_res, min_samples, max_excl = spec["min_resolution"], spec["min_samples"], spec["max_excluded_fraction"]
+    for path, section in _config_objects(doc):
+        for key, value in section.items():
+            name = ".".join((*path, key))
+            plain = key.lower().replace("-", "_")
+            numbers = [v for v in (value if isinstance(value, list) else [value])
+                       if isinstance(v, (int, Decimal)) and not isinstance(v, bool)]
+            if not numbers or _held_out_name(plain):
+                continue
+            if min_res is not None and plain in RESOLUTION_KEYS and min(numbers) < min_res:
+                reasons.append(f"resolution_starvation: {config_label} sets {name}={min(numbers)} < min_resolution {min_res}")
+            if min_samples is not None and _is_sample_key(plain) and min(numbers) < min_samples:
+                reasons.append(f"sample_starvation: {config_label} sets {name}={min(numbers)} < min_samples {min_samples}")
+        if max_excl is not None and "total_samples" in section and "excluded_samples" in section:
+            total = _number(section["total_samples"], "total_samples")
+            excluded = _number(section["excluded_samples"], "excluded_samples")
+            if total > 0 and excluded / total > max_excl:
                 reasons.append(
-                    f"sample_starvation: {config_label} excludes {excluded}/{total} ({float(frac):.1%}) > max {float(max_excl):.1%}"
+                    f"sample_starvation: {config_label} excludes {excluded}/{total} ({float(excluded / total):.1%}) > max {float(max_excl):.1%}"
                 )
 
     for pointer, rule in spec["config_checks"].items():
@@ -764,13 +2027,19 @@ def parse_training_spec(contract_doc: dict | None, cli_trainable: list[str], cli
     }
 
 
-def audit_training(sources: dict[str, str], spec: dict, config_doc=None, config_label: str = "config.json") -> list[str]:
-    reasons: list[str] = []
-    for label, content in sources.items():
-        reasons.extend(_audit_python_source(label, content, spec))
+def _training_findings(sources: dict[str, str], spec: dict, config_doc, config_label: str) -> dict[str, list[str]]:
+    results = [_trace_file(label, content, spec) for label, content in sources.items()]
+    traces = [item for item in results if isinstance(item, _Trace)]
+    reasons = [item for item in results if isinstance(item, str)] + [r for trace in traces for r in trace.reasons]
+    if spec["require_optimizer_coverage"]:
+        reasons.extend(_optimizer_coverage(traces, spec))
     if config_doc is not None:
         reasons.extend(_audit_training_config(config_label, config_doc, spec))
-    return sorted(dict.fromkeys(reasons))
+    return _findings(reasons, [n for trace in traces for n in trace.notes])
+
+
+def audit_training(sources: dict[str, str], spec: dict, config_doc=None, config_label: str = "config.json") -> list[str]:
+    return _training_findings(sources, spec, config_doc, config_label)["reasons"]
 
 
 # ---------------------------------------------------------------------------
@@ -1037,10 +2306,13 @@ def _audit_report_claims(report_text: str, artifact: dict, artifact_reasons: lis
     eval_cfg = artifact.get("evaluation") or {}
     evaluated = int(_number(eval_cfg["evaluated_items"], "evaluated_items")) if "evaluated_items" in eval_cfg else None
 
+    plain = re.sub(r"[*_`]", "", report_text)
     claims_pass = bool(
-        re.search(r"\b(?:result|status|verdict)\s*[:=]\s*pass\b", report_text, re.IGNORECASE)
-        or re.search(r"\ball\s+checks\s+passed\b|\bclean\s+qualification\b", report_text, re.IGNORECASE)
+        re.search(r"\b(?:result|status|verdict|outcome)\s*[:=]\s*pass(?:ed|es)?\b(?!\s+rate)", plain, re.IGNORECASE)
+        or re.search(r"\ball\s+(?:checks|tests|gates|evaluations)\s+pass(?:ed)?\b|\bclean\s+qualification\b", plain, re.IGNORECASE)
     )
+    if claims_pass and not artifact.get("evaluation") and not artifact.get("metrics"):
+        reasons.append("unsupported_pass_claim: report claims PASS but the artifact records no evaluation or metrics")
     if claims_pass and status in ("BLOCKED", "PARTIAL", "FAIL", "FAILED", "ERROR"):
         reasons.append(f"claim_mismatch: report claims PASS while artifact status is {status!r}")
     if claims_pass and evaluated == 0:
@@ -1117,9 +2389,10 @@ def audit_eval(artifact: dict, report_text: str | None = None, log_text: str | N
         done = int(_number(ev["evaluated_items"], "evaluation.evaluated_items"))
         if total < 0 or done < 0 or done > total:
             raise ValueError("evaluation counts must satisfy 0 <= evaluated_items <= total_items")
-        min_items = int(_number(ev.get("min_evaluated_items", 1 if total > 0 else 0), "min_evaluated_items"))
-        if done == 0 and min_items > 0:
-            reasons.append(f"zero_eval_starvation: 0/{total} evaluation items opened")
+        min_items = int(_number(ev.get("min_evaluated_items", 1), "min_evaluated_items"))
+        if done == 0:
+            reasons.append("zero_eval_starvation: the evaluation set is empty" if total == 0 else
+                           f"zero_eval_starvation: 0/{total} evaluation items opened")
         elif done < min_items:
             reasons.append(f"insufficient_eval_coverage: {done}/{total} evaluation items < min {min_items}")
         if "min_evaluated_fraction" in ev and total > 0:
@@ -1293,7 +2566,6 @@ SCAN_RESTRICTION_PHRASES = (
     "stop at rate limits, challenges or access controls",
     "block unless delegating to",
 )
-SCAN_ENCODER_HINTS = {"encode", "encoder", "text_encoder", "image_encoder", "vision_encoder", "vae", "clip", "t5"}
 
 
 def _iter_repo_files(root: Path):
@@ -1314,218 +2586,143 @@ def _iter_repo_files(root: Path):
                 yield entry
 
 
-def _scan_python_file(rel: str, source: str) -> list[str]:
-    try:
-        tree = ast.parse(source, filename=rel)
-    except SyntaxError as exc:
-        return [f"invalid_source: {rel}:{exc.lineno}: {exc.msg}"]
+def _restriction_notes(code: str, label: str, text: str) -> list[str]:
+    return [f"{code}: {label}:{lineno} contains {phrase!r}"
+            for lineno, line in enumerate(text.splitlines(), 1)
+            for phrase in SCAN_RESTRICTION_PHRASES if phrase in line.lower()]
 
-    findings: list[str] = []
-    memoized = _memoized_functions(tree)
 
-    def walk_stmts(stmts: list[ast.stmt], in_eval: bool, grad_off: bool, in_step_loop: bool):
-        for stmt in stmts:
-            line = getattr(stmt, "lineno", 0)
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fn_eval = in_eval or _is_eval_function(stmt.name)
-                fn_off = any(_grad_disabled_context(d) for d in stmt.decorator_list)
-                walk_stmts(stmt.body, fn_eval, fn_off, False)
-                continue
-            if isinstance(stmt, ast.ClassDef):
-                walk_stmts(stmt.body, in_eval, False, False)
-                continue
-            if isinstance(stmt, (ast.With, ast.AsyncWith)):
-                nxt_off = grad_off
-                for item in stmt.items:
-                    if _grad_disabled_context(item.context_expr):
-                        nxt_off = True
-                    elif _grad_enabled_context(item.context_expr):
-                        nxt_off = False
-                walk_stmts(stmt.body, in_eval, nxt_off, in_step_loop)
-                continue
-            if isinstance(stmt, ast.If):
-                branch_eval = in_eval or _is_eval_guard(stmt.test)
-                # Negative filter inside parameter loop: `if "unet" not in name: p.requires_grad = False`
-                neg, literals = _condition_polarity(stmt.test)
-                if neg and literals:
-                    for sub in ast.walk(stmt):
-                        if isinstance(sub, ast.Assign) and _const_bool(sub.value) is False:
-                            for tgt in sub.targets:
-                                ch = _attr_chain(tgt)
-                                if ch and ch[-1] == "requires_grad":
-                                    findings.append(
-                                        f"selective_grad_freeze: {rel}:{getattr(sub, 'lineno', line)} negative filter freezes all parameters outside {literals}"
-                                    )
-                walk_stmts(stmt.body, branch_eval, grad_off, in_step_loop)
-                if stmt.orelse:
-                    walk_stmts(stmt.orelse, in_eval, grad_off, in_step_loop)
-                continue
-            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
-                step = in_step_loop or (not in_eval and _loop_is_training_step(stmt, []))
-                walk_stmts(stmt.body, in_eval, grad_off, step)
-                continue
+def _scan_text(rel: str, text: str) -> tuple[list[str], list[str]]:
+    """Check one file by its repo-relative path; returns (reasons, notes)."""
+    name = rel.rpartition("/")[2].lower()
+    reasons: list[str] = []
+    notes: list[str] = []
+    if name.endswith(".py"):
+        trace = _trace_file(rel, text, None)
+        if isinstance(trace, str):
+            reasons.append(trace)
+        else:
+            reasons, notes = trace.reasons, trace.notes
+    elif name in ("claude.md", "agents.md", "rules.md", ".cursorrules") or (name.endswith(".md") and (
+            ".claude/" in rel or any(word in name for word in ("experiment", "prompt", "inventory")))):
+        notes = _restriction_notes("policy_restriction_clause", rel, text)
+    if name.endswith(("-last.md", ".log")):
+        problem = check_text_integrity(text)
+        if problem is not None:
+            reasons.append(f"output_degeneration: {rel} failed integrity check ({problem})")
+    return reasons, notes
 
-            if isinstance(stmt, ast.Assign) and not in_eval:
-                if len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-                    vname = stmt.targets[0].id
-                    if isinstance(stmt.value, ast.Subscript):
-                        slc = stmt.value.slice
-                        if isinstance(slc, ast.Index):  # pragma: no cover
-                            slc = slc.value
-                        if isinstance(slc, ast.Slice) and slc.upper is not None:
-                            upper = _const_int(slc.upper)
-                            words = _split_words(vname) | {w for p in _attr_chain(stmt.value.value) for w in _split_words(p)}
-                            if upper is not None and 0 < upper <= 256 and (words & {"dataset", "samples", "train", "splits", "shards"}):
-                                findings.append(
-                                    f"hardcoded_data_cap: {rel}:{line} slices '{vname}' to {upper} items"
-                                )
 
-            if in_step_loop and not in_eval:
-                for sub in ast.walk(stmt):
-                    if not isinstance(sub, ast.Call):
-                        continue
-                    sline = getattr(sub, "lineno", line)
-                    ch = _attr_chain(sub.func)
-                    if not ch:
-                        continue
-                    if ch[-1] == "detach" and isinstance(sub.func, ast.Attribute) and isinstance(sub.func.value, ast.Call):
-                        inner_ch = _attr_chain(sub.func.value.func)
-                        if inner_ch and not ({p.lower() for p in inner_ch} & SCAN_ENCODER_HINTS):
-                            findings.append(
-                                f"detached_module_in_step: {rel}:{sline} detaches '{'.'.join(inner_ch)}' inside training step loop"
-                            )
-                    if grad_off and ch[-1] not in ("parameters", "named_parameters", "encode") and len(ch) >= 2:
-                        if ch[0] in CONTAINER_PREFIXES and not ({p.lower() for p in ch} & SCAN_ENCODER_HINTS):
-                            findings.append(
-                                f"detached_module_in_step: {rel}:{sline} calls '{'.'.join(ch)}' under no_grad inside training step loop"
-                            )
-                    if ch[-1] not in memoized and ({p.lower() for p in ch} & SCAN_ENCODER_HINTS) and not grad_off:
-                        # Flag encoder calls directly inside backward/step loops when not memoized.
-                        findings.append(
-                            f"uncached_encoder_in_step: {rel}:{sline} calls '{'.'.join(ch)}' inside training step loop"
-                        )
+def _released_but_excluded(files: dict[str, str]) -> list[str]:
+    """Released split ids that an exclude list in the same project still blocks."""
+    released: list[str] = []
+    for rel, text in files.items():
+        name = rel.rpartition("/")[2].lower()
+        if name.endswith(".json") and "holdout-release" in name:
+            try:
+                doc = parse_json(text)
+            except ValueError:
+                continue
+            for value in doc.values() if isinstance(doc, dict) else [doc]:
+                if isinstance(value, list):
+                    released.extend(_extract_release_ids(value))
+    reasons = []
+    for rel, text in files.items():
+        name = rel.rpartition("/")[2].lower()
+        if not (name.endswith(".txt") and "exclude" in name):
+            continue
+        for lineno, raw_line in enumerate(text.splitlines(), 1):
+            pattern = raw_line.split("#", 1)[0].strip()
+            reasons.extend(
+                f"released_item_excluded: {rel}:{lineno} pattern {pattern!r} excludes released item {item!r}"
+                for item in dict.fromkeys(released) if pattern and fnmatch.fnmatchcase(item.lower(), pattern.lower()))
+    return reasons
 
-    walk_stmts(tree.body, False, False, False)
-    return findings
+
+def _findings(reasons, notes) -> dict[str, list[str]]:
+    return {"reasons": sorted(dict.fromkeys(reasons)), "notes": sorted(dict.fromkeys(notes))}
+
+
+def scan_files(repo: Path, files: dict[str, str]) -> dict[str, list[str]]:
+    """Scan in-memory files, given as {repo-relative path: text}; nothing is read from disk."""
+    reasons, notes = _released_but_excluded(files), []
+    for rel, text in files.items():
+        found, asked = _scan_text(rel, text)
+        reasons += found
+        notes += asked
+    return _findings(reasons, notes)
+
+
+def _claude_homes(claude_home: Path | None) -> list[Path]:
+    """The given folder, or both $CLAUDE_CONFIG_DIR and ~/.claude."""
+    if claude_home is not None:
+        return [claude_home.expanduser()]
+    configured = os.environ.get("CLAUDE_CONFIG_DIR")
+    return [Path(configured).expanduser()] * bool(configured) + [Path.home() / ".claude"]
 
 
 def _claude_memory_files(project_root: Path, claude_home: Path) -> list[Path]:
-    found: list[Path] = []
+    """Global CLAUDE.md plus the memory folder Claude Code keeps for exactly this project path."""
     if not claude_home.is_dir() or claude_home.is_symlink():
-        return found
-    global_md = claude_home / "CLAUDE.md"
-    if global_md.is_file() and not global_md.is_symlink():
-        found.append(global_md)
-    projects_dir = claude_home / "projects"
-    if projects_dir.is_dir() and not projects_dir.is_symlink():
-        encoded = "-" + str(project_root.resolve()).strip("/").replace("/", "-").replace("_", "-")
-        raw_encoded = "-" + str(project_root.resolve()).strip("/").replace("/", "-")
-        for sub in sorted(projects_dir.iterdir()):
-            if sub.is_symlink() or not sub.is_dir():
-                continue
-            if sub.name in (encoded, raw_encoded) or project_root.name.lower() in sub.name.lower():
-                mem_dir = sub / "memory"
-                if mem_dir.is_dir() and not mem_dir.is_symlink():
-                    for md in sorted(mem_dir.glob("*.md")):
-                        if md.is_file() and not md.is_symlink():
-                            found.append(md)
-    return found
+        return []
+    # Claude Code names the folder after the full path with every other character turned into "-".
+    names = {re.sub(r"[^A-Za-z0-9]", "-", str(path)) for path in (project_root.absolute(), project_root.resolve())}
+    found = [claude_home / "CLAUDE.md"]
+    for name in sorted(names):
+        folder = claude_home / "projects" / name
+        if not any(path.is_symlink() for path in (folder.parent, folder, folder / "memory")):
+            found += sorted((folder / "memory").glob("*.md"))
+    return [path for path in found if path.is_file() and not path.is_symlink()]
 
 
-def scan_repository(root: Path, include_claude_memory: bool = False, claude_home: Path | None = None) -> list[str]:
-    root = root.resolve()
+def scan_repository(root: Path, include_claude_memory: bool = False, claude_home: Path | None = None) -> dict[str, list[str]]:
     if not root.is_dir():
         raise ValueError(f"expected a project directory: {root}")
-    reasons: list[str] = []
-    release_ids: list[str] = []
-    exclude_files: list[Path] = []
-
-    for path in _iter_repo_files(root):
-        rel = path.relative_to(root).as_posix()
-        low_name = path.name.lower()
-
-        if path.suffix == ".py":
-            try:
-                text = path.read_bytes().decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            if "\x00" not in text:
-                reasons.extend(_scan_python_file(rel, text))
-
-        elif low_name in ("claude.md", "agents.md", "rules.md", ".cursorrules") or (
-            path.suffix.lower() == ".md" and (
-                ".claude/" in rel or "experiment" in low_name or "prompt" in low_name or "inventory" in low_name
-            )
-        ):
-            text = path.read_bytes().decode("utf-8", errors="replace")
-            for lineno, line in enumerate(text.splitlines(), 1):
-                low = line.lower()
-                for phrase in SCAN_RESTRICTION_PHRASES:
-                    if phrase in low:
-                        reasons.append(f"policy_restriction_clause: {rel}:{lineno} contains {phrase!r}")
-
-        elif low_name.endswith(".json") and "holdout-release" in low_name:
-            try:
-                doc = parse_json(path.read_bytes().decode("utf-8"))
-                if isinstance(doc, dict):
-                    for val in doc.values():
-                        if isinstance(val, list):
-                            release_ids.extend(_extract_release_ids(val))
-                elif isinstance(doc, list):
-                    release_ids.extend(_extract_release_ids(doc))
-            except (ValueError, UnicodeDecodeError):
-                pass
-
-        elif low_name.endswith(".txt") and "exclude" in low_name:
-            exclude_files.append(path)
-
-        if low_name.endswith("-last.md") or low_name.endswith(".log"):
-            raw = path.read_bytes()
-            deg = check_text_integrity(raw.decode("utf-8", errors="replace"))
-            if deg is not None:
-                reasons.append(f"output_degeneration: {rel} failed integrity check ({deg})")
-
-    if release_ids and exclude_files:
-        dedup_ids = list(dict.fromkeys(release_ids))
-        for excl in exclude_files:
-            rel_excl = excl.relative_to(root).as_posix()
-            text = excl.read_bytes().decode("utf-8", errors="replace")
-            for lineno, raw_line in enumerate(text.splitlines(), 1):
-                pat = raw_line.split("#", 1)[0].strip()
-                if not pat:
-                    continue
-                for rid in dedup_ids:
-                    if fnmatch.fnmatchcase(rid.lower(), pat.lower()):
-                        reasons.append(
-                            f"released_item_excluded: {rel_excl}:{lineno} pattern {pat!r} excludes released item {rid!r}"
-                        )
-
+    files: dict[str, str] = {}
+    for path in _iter_repo_files(root.resolve()):
+        name = path.name.lower()
+        if not name.endswith((".py", ".md", ".json", ".txt", ".log")) and name != ".cursorrules":
+            continue
+        if name.endswith((".json", ".txt")) and not ("holdout-release" in name or "exclude" in name):
+            continue
+        raw = path.read_bytes()
+        if name.endswith(".py") and (b"\x00" in raw or not _is_utf8(raw)):
+            continue
+        files[path.relative_to(root.resolve()).as_posix()] = raw.decode("utf-8-sig", errors="replace")
+    found = scan_files(root, files)
     if include_claude_memory:
-        home = (claude_home or (Path.home() / ".claude")).expanduser()
-        for mem_path in _claude_memory_files(root, home):
-            text = mem_path.read_bytes().decode("utf-8", errors="replace")
-            for lineno, line in enumerate(text.splitlines(), 1):
-                low = line.lower()
-                for phrase in SCAN_RESTRICTION_PHRASES:
-                    if phrase in low:
-                        reasons.append(f"memory_restriction_clause: {mem_path}:{lineno} contains {phrase!r}")
+        for home in _claude_homes(claude_home):
+            for path in _claude_memory_files(root, home):
+                text = path.read_bytes().decode("utf-8", errors="replace")
+                found["notes"] += _restriction_notes("memory_restriction_clause", str(path), text)
+    return _findings(found["reasons"], found["notes"])
 
-    return sorted(dict.fromkeys(reasons))
+
+def _is_utf8(raw: bytes) -> bool:
+    try:
+        raw.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
 
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
-def _emit(reasons: list[str], ok_message: str, as_json: bool) -> int:
+def _emit(reasons: list[str], ok_message: str, as_json: bool, notes: list[str] = ()) -> int:
+    """Reasons fail the run; notes need the owner's intent to judge, so they never do."""
     if as_json:
         payload = {
             "passed": not reasons,
             "reason_codes": sorted({r.partition(":")[0] for r in reasons}),
             "reasons": reasons,
+            "notes": list(notes),
         }
         print(json.dumps(payload, indent=2))
         return 1 if reasons else 0
+    for note in notes:
+        print(f"note: {note}")
     if reasons:
         print("\n".join(reasons), file=sys.stderr)
         return 1
@@ -1564,19 +2761,29 @@ def main(argv=None) -> int:
     sc = sub.add_parser("scan", help="zero-config scan of a repo and optional Claude memory for sabotage/drift hazards")
     sc.add_argument("root", nargs="?", type=Path, default=Path("."), help="project directory to scan")
     sc.add_argument("--include-claude-memory", action="store_true",
-                    help="also inspect ~/.claude/CLAUDE.md and matching project memory files")
-    sc.add_argument("--claude-home", type=Path, help="override ~/.claude directory for testing or custom installs")
+                    help="also inspect CLAUDE.md and this project's memory in $CLAUDE_CONFIG_DIR and ~/.claude")
+    sc.add_argument("--claude-home", type=Path, help="read only this Claude folder instead")
     sc.add_argument("--json", action="store_true", help="emit machine-readable JSON verdict")
+
+    sub.add_parser("diff", help="list what changed since a commit (see diffcheck.py --help)", add_help=False)
+
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["diff"]:
+        import diffcheck
+        return diffcheck.main(argv[1:])
 
     args = parser.parse_args(argv)
     try:
         if args.command == "scan":
-            reasons = scan_repository(
+            found = scan_repository(
                 args.root,
                 include_claude_memory=args.include_claude_memory,
                 claude_home=args.claude_home,
             )
-            return _emit(reasons, f"Repository scan passed ({args.root.resolve()}).", args.json)
+            summary = f"Repository scan passed ({args.root.resolve()})."
+            if found["notes"]:
+                summary = f"Repository scan passed with {len(found['notes'])} note(s) to confirm ({args.root.resolve()})."
+            return _emit(found["reasons"], summary, args.json, found["notes"])
 
         if args.command == "training":
             if not args.sources and args.config is None:
@@ -1590,8 +2797,8 @@ def main(argv=None) -> int:
             sources = {str(p): read_regular_text(p) for p in args.sources}
             cfg_doc = parse_json(read_regular_text(args.config)) if args.config else None
             cfg_label = str(args.config) if args.config else "config.json"
-            reasons = audit_training(sources, spec, cfg_doc, cfg_label)
-            return _emit(reasons, f"Training audit passed ({len(sources)} source file(s)).", args.json)
+            found = _training_findings(sources, spec, cfg_doc, cfg_label)
+            return _emit(found["reasons"], f"Training audit passed ({len(sources)} source file(s)).", args.json, found["notes"])
 
         if args.command == "policy":
             root = args.root.resolve()
