@@ -105,7 +105,7 @@ def session_path(folder, data):
 
 def git(root, *args, stdin=None, check=True, index=None):
     env = {**os.environ, "GIT_INDEX_FILE": str(index)} if index else None
-    result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=root, env=env, input=stdin,
+    result = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args], cwd=root, env=env, input=stdin,
                             capture_output=True, encoding="utf-8", errors="surrogateescape")
     if check and result.returncode:
         raise RuntimeError(f"git failed ({result.returncode}): {result.stderr.strip() or 'no message'}")

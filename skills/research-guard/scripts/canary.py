@@ -35,7 +35,9 @@ def git(repo, *args, index=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     if index:
         env["GIT_INDEX_FILE"] = str(index)
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env)
+    # Settings that came with the project must not run a command.
+    safe = ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}"]
+    done = subprocess.run(["git", *safe, "-C", str(repo), *args], capture_output=True, env=env)
     if done.returncode:
         raise CanaryError(f"git {args[0]} failed: {last_line(os.fsdecode(done.stderr))}")
     return os.fsdecode(done.stdout)
@@ -123,10 +125,18 @@ def export_commit(repo, commit, target, index):
     git(repo, "checkout-index", "-a", "-f", f"--prefix={target}/", index=index)
 
 
+def stay_inside(folder, name):
+    """Refuse a path that a symbolic link in the project leads out of our copy: writing there would hit real files."""
+    if folder not in (folder / name).parent.resolve().joinpath("x").parents:
+        raise CanaryError(f"{name} lies behind a symbolic link that leaves the project; name the link itself, or a "
+                          "path without one")
+
+
 def add_links(repo, links, target):
     for link in links:
         if not (repo / link).exists():
             raise CanaryError(f"linked path {link} does not exist")
+        stay_inside(target, link)
         copy = target / link
         if copy.is_dir() and not copy.is_symlink():
             shutil.rmtree(copy)
@@ -220,6 +230,7 @@ def observe(repo, config, scorer, commit):
         add_links(repo, links, work)
         real = [[str((repo / link).resolve()), link] for link in links] + [[str(repo), "."]]
         protected = [folder for folder, _ in real]
+        stay_inside(work, config["checkpoint"])
         checkpoint = work / config["checkpoint"]
         before = stamp(checkpoint)
         run = launch(temporary / "run", work, config, config["script"], [[str(work), "."], *real], protected, {})

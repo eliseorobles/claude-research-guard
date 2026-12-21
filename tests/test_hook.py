@@ -296,6 +296,18 @@ class SnapshotTests(HookCase):
         self.assertNotIn("did not run", message)
         self.assertEqual(self.git("ls-files", "nested", "huge.json"), "")
 
+    def test_a_command_in_the_repository_settings_is_not_run(self):
+        marker = self.home.parent / "ran"
+        self.git("config", "core.fsmonitor", f"touch {marker}; false")
+        self.git("config", "core.hooksPath", str(self.repo / "hooks"))
+        self.write("hooks/post-index-change", f"#!/bin/sh\ntouch {marker}\n")
+        (self.repo / "hooks/post-index-change").chmod(0o755)
+        marker.unlink(missing_ok=True)
+        self.prompt()
+        self.write("train.py", "lr = 2\n")
+        self.stop("Done.")
+        self.assertFalse(marker.exists())
+
     def test_a_subfolder_and_an_inherited_git_index_still_find_the_project(self):
         self.write("pkg/a.py", "a = 1\n")
         env = {"GIT_INDEX_FILE": "/nowhere/index", "GIT_DIR": "/nowhere"}

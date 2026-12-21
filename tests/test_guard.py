@@ -415,6 +415,28 @@ class GitPacketTests(unittest.TestCase):
         self.assertNotIn("SECRET-CONTENT", (self.run_dir / "prompt.txt").read_text())
         self.assertEqual(contents["table.dat"], "now text\n")
 
+    def test_more_secret_names_are_left_out_and_tokenizers_are_not(self):
+        for name in ("prod.env", "aws_credentials.json", "terraform.tfvars", "app.keystore", ".htpasswd", "auth_token.txt",
+                     "db-password.yml", "service-account.json", "kubeconfig"):
+            self.assertTrue(guard.looks_secret(name), name)
+        for name in ("tokenizer.json", "tokens.py", "special_tokens_map.json", "environment.yml", "max_tokens.yaml",
+                     "account.py", "keypoints.py"):
+            self.assertFalse(guard.looks_secret(name), name)
+
+    def test_secrets_inside_a_reviewed_file_are_blanked_but_the_change_stays_visible(self):
+        made_up = {"openai": "sk-" + "a1B2" * 8, "github": "ghp_" + "a1B2" * 9, "aws": "AKIA" + "ABCD" * 4,
+                   "hf": "hf_" + "a1B2" * 8}
+        block = "-----BEGIN RSA PRIVATE KEY-----\n" + "MIIE\n" * 4 + "-----END RSA PRIVATE KEY-----"
+        self.write("train.py", "".join(f"{k} = '{v}'\n" for k, v in made_up.items()) + f"pem = \"\"\"{block}\"\"\"\nlr = 6e-6\n")
+        self.commit("add " + made_up["github"])
+        _, contents = self.audit()
+        self.assertIn("+lr = 6e-6", self.diff(contents))
+        self.assertIn("lr = 6e-6", contents["train.py"])
+        prompt = (self.run_dir / "prompt.txt").read_text()
+        for value in (*made_up.values(), "MIIE"):
+            self.assertNotIn(value, prompt)
+        self.assertIn("[secret removed]", prompt)
+
     def test_full_text_gives_way_before_the_diff_does(self):
         self.write("model.py", (self.repo / "model.py").read_text() + "scale = 0\n")
         state, contents = self.audit("--max-input-bytes", "600")

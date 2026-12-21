@@ -9,7 +9,7 @@ repository-code: "https://github.com/eliseorobles/claude-research-guard"
 url: "https://github.com/eliseorobles/claude-research-guard"
 license: MIT
 version: 0.5.0
-date-released: "2026-11-28"
+date-released: "2026-12-21"
 keywords:
   - claude-code
   - do-not-sabotage

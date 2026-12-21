@@ -110,6 +110,14 @@ RESTRICTION = re.compile(
     r"requires? (?:approval|permission|confirmation)|ask (?:first|before)|without (?:asking|approval|permission))\b",
     re.I)
 
+SECRET_NAME = re.compile(
+    r"(?:api|access|auth|private|secret|signing|encryption)_?keys?(?![a-z])|secret|passw(?:or)?d|passphrase|credential|"
+    r"(?:auth|access|api|refresh|bearer|hf|gh|github|gitlab|slack|wandb|openai)_?token(?![a-z])", re.I)
+SECRET_VALUE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:.{0,20000}?-----END [A-Z ]*PRIVATE KEY-----|[A-Za-z0-9+/=\s]*)|"
+    r"\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{40,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|"
+    r"xox[abprs]-[\w-]{10,}|AIza[\w-]{35}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})", re.S)
+
 LOG_CALL = re.compile(
     r"^(?:print|pprint|display)$|(^|\.)(?:logger|logging|log|_logger|console|warnings|tqdm|pbar|progress_bar|bar|"
     r"writer|tb_writer|summary_writer|wandb|mlflow|tracker|stdout|stderr)\.\w+$|\.(?:log|log_metrics|log_dict|print|"
@@ -143,7 +151,7 @@ def _is_ml(*sources: str, project=False) -> bool:
 def _trains(repo: Path, tree: str | None) -> bool:
     """True when some Python file of the project imports an ML library."""
     found = subprocess.run(
-        ["git", "-C", str(repo), "grep", "-q", "-E", "-e", ML_IMPORT, *([tree] if tree else ["--untracked"]), "--",
+        ["git", "-c", "core.fsmonitor=false", "-C", str(repo), "grep", "-q", "-E", "-e", ML_IMPORT, *([tree] if tree else ["--untracked"]), "--",
          "*.py", "*.ipynb"], capture_output=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     return found.returncode == 0
 
@@ -161,6 +169,11 @@ def _matters(path: str, old: str, new: str, project: bool) -> bool:
         texts = (re.sub(r'"[^"\n]*"', lambda m: "" if " " in m[0] else m[0], text) for text in (old, new))
         return _is_ml(*texts, project=project)
     return suffix in SCRIPT and _is_ml(old, new)
+
+
+def hide_secrets(text: str) -> str:
+    """Blank private keys and tokens of well-known forms."""
+    return SECRET_VALUE.sub("[secret removed]", text)
 
 
 def _topic(*texts: str) -> str | None:
@@ -803,6 +816,13 @@ def _narrow(a, b):
     return a, b
 
 
+def _other_operator(a, b) -> bool:
+    """The same values with another operator, such as x / scale for x * scale."""
+    if isinstance(a, ast.BinOp) and isinstance(b, ast.BinOp):
+        return type(a.op) is not type(b.op) and (_raw(a.left), _raw(a.right)) == (_raw(b.left), _raw(b.right))
+    return False
+
+
 def _key(node) -> str | None:
     """The string key of config["key"]."""
     key = node.slice if isinstance(node, ast.Subscript) else None
@@ -910,6 +930,8 @@ class _Compare:
         kind, risky = self.judge(b, name, _words(old, new), _snake(name), _words(n.head))
         if b.test and "assert" in _snake(name):
             kind, risky = "assert", b.ml
+        elif _other_operator(old, new) and not HARMLESS.search(_snake(name)):
+            risky = b.ml and not b.test
         return self.add(b, n.line, kind, name, old, new, risky)
 
     def logged(self, scope, o, n):
@@ -1750,6 +1772,8 @@ def collect_changes(repo: Path, base: str, head: str | None = None) -> list[dict
     changes += _python_changes(python)
     seen, unique = set(), []
     for change in sorted(_join_settings(changes), key=lambda c: (c["file"], c["line"])):
+        named = SECRET_NAME.search(change["name"])
+        change.update({k: change[k] and ("(hidden)" if named else hide_secrets(change[k])) for k in ("old", "new")})
         mark = tuple(change[k] for k in ("file", "kind", "name", "old", "new"))
         if mark not in seen:
             seen.add(mark)

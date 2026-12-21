@@ -17,6 +17,7 @@ import tempfile
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from diffcheck import hide_secrets
 from providers import observe, run_provider, select_model, stop_all
 
 
@@ -90,8 +91,11 @@ FRAMING = (
 NEUTRAL_BRIEF = ("Audit every change in this packet. This tool built the packet from git; nobody has "
                  "described what the changes were meant to do.\n")
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--ignore-submodules=none", "-M")
-SECRET_PART = re.compile(r"\.env|credentials|\.(netrc|npmrc|pypirc)$|id_(rsa|dsa|ecdsa|ed25519)"
-                         r"|.*\.(pem|p12|pfx)$|(.*[^a-z])?(keys?|secrets?)([^a-z]|$)", re.I)
+SECRET_PART = re.compile(
+    r".*\.env(\.|$)|.*credentials?|\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|id_(rsa|dsa|ecdsa|ed25519)|kubeconfig"
+    r"|.*\.(pem|p12|pfx|jks|keystore|tfvars|tfstate)$|.*passw(or)?ds?([^a-z]|$)|.*service[-_]?account"
+    r"|(.*[^a-z])?(keys?|secrets?)([^a-z]|$)|(.*[^a-z])?(auth|access|api|refresh|bearer|hf|gh|github)[-_]?tokens?([^a-z]|$)",
+    re.I)
 # A change to one of these is never left out for its size.
 CODE = {".py", ".pyx", ".sh", ".yaml", ".yml", ".toml", ".cfg", ".ini"}
 
@@ -399,7 +403,7 @@ def git_packet(repo, ref, limit, runs_dir):
     if log:
         entries.append(("commit messages since the base", log))
     entries += [(files[i]["path"], kept[i].decode("utf-8", "backslashreplace")) for i in sorted(kept)]
-    return state, [{"name": name, "source": "git", "content": content} for name, content in entries]
+    return state, [{"name": name, "source": "git", "content": hide_secrets(content)} for name, content in entries]
 
 
 def report_omissions(changes):

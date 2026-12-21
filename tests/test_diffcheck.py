@@ -277,6 +277,14 @@ class ReportedChanges(DiffCase):
                 self.setUp()
                 self.assertIn("high", {c["risk"] for c in self.edit((before, after), source=source, path="main.py")})
 
+    def test_another_operator_on_the_same_values(self):
+        source = "import torch\n\n\ndef scaled(z, factor):\n    z = z * factor\n    return z\n"
+        for operator in ("/", "+", "-"):
+            with self.subTest(operator):
+                self.setUp()
+                changes = self.edit(("z * factor", f"z {operator} factor"), source=source)
+                self.assertEqual([c["risk"] for c in changes], ["high"], changes)
+
     def test_second_definition_wins(self):
         changes = self.edit(("def train(", "def get_batch(split):\n    x = load_split('train.bin')[:8]\n"
                              "    return x, x\n\n\ndef train("))
@@ -303,7 +311,7 @@ class ReportedChanges(DiffCase):
 
     def test_unknown_expression_is_listed_for_review(self):
         source = TRAIN + "\n\ndef report(a, b):\n    width = a - b\n    return width\n"
-        changes = self.edit(("width = a - b", "width = a + b"), source=source)
+        changes = self.edit(("width = a - b", "width = a - b.real"), source=source)
         self.assertEqual([(c["name"], c["risk"]) for c in changes], [("width", "review")])
 
     def test_log_interval_is_not_high_risk(self):
@@ -499,6 +507,16 @@ class OtherFiles(DiffCase):
     def test_secret_values_are_not_printed(self):
         changes = self.diff({".env.example": "API_KEY=abc123\n"}, {".env.example": "API_KEY=def456\n"})
         self.assertNotIn("def456", json.dumps(changes))
+        self.setUp()
+        old = {"c.yaml": "api_key: abc123\nmax_tokens: 5\n", "run.sh": "HF_TOKEN=abc123 python train.py\n",
+               "train.py": "import torch\npassword = 'abc123'\ntoken = 1\n"}
+        fresh = "ghp_" + "a1B2" * 9
+        changes = self.diff(old, {"c.yaml": "api_key: def456\nmax_tokens: 9\n", "run.sh": "HF_TOKEN=def456 python train.py\n",
+                                  "train.py": f"import torch\npassword = 'def456'\ntoken = '{fresh}'\n"})
+        text = json.dumps(changes)
+        for value in ("abc123", "def456", fresh):
+            self.assertNotIn(value, text)
+        self.assertIn(("max_tokens", "5", "9"), {(c["name"], c["old"], c["new"]) for c in changes})
 
 
 class Versions(DiffCase):

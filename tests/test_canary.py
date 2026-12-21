@@ -370,6 +370,20 @@ class BrokenRunTests(CanaryCase):
                 self.assertIn("read-only here", self.run_expecting("fail", "run_failed")["reasons"][0])
         self.assertEqual(sorted(p.name for p in (self.repo / "data").iterdir()), ["train.json", "val.json"])
 
+    def test_a_path_behind_a_symbolic_link_is_refused_and_nothing_outside_is_deleted(self):
+        outside = self.work / "outside"
+        (outside / "sub").mkdir(parents=True)
+        (outside / "sub/precious.txt").write_text("keep")
+        self.write("train.py", PLAIN)
+        self.write(".gitignore", "model.json\n__pycache__/\n")
+        (self.repo / "shared").symlink_to(outside)
+        self.commit()
+        for checkpoint, links in (("model.json", ["shared/sub"]), ("shared/model.json", [])):
+            with self.subTest(checkpoint):
+                with self.assertRaisesRegex(canary.CanaryError, "symbolic link"):
+                    self.set_up("train.py", checkpoint, PLAIN_SCORER, links=links)
+                self.assertEqual([p.name for p in outside.rglob("*")], ["sub", "precious.txt"])
+
     def test_when_the_canary_itself_cannot_run_it_is_an_error_and_never_a_pass(self):
         self.assertEqual(canary.run_canary(self.repo)["status"], "not_configured")
         self.make()
