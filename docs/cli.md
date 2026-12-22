@@ -71,7 +71,7 @@ python3 "$guard/hook.py" accept         # you reviewed the current code; older w
 python3 "$guard/hook.py" clear-name
 ```
 
-The name has to appear within the first 80 characters of a reply. It is a cheap signal: a reply without it suggests that your instructions dropped out of Claude's context, so review what changed since the last reply that had it. Settings and results are stored in `~/.research-guard` (or `$RESEARCH_GUARD_HOME`), outside your projects. To compare turns, the hook saves the state of your files as unreferenced git objects in the repository, which are never pushed and which git cleans up by itself. Untracked files whose names look like secrets are skipped, and so are untracked files above 5 MB and tracked files above 50 MB. When a skipped Python file, notebook or tracked file changes, the message says that it was not checked.
+The name has to appear within the first 80 characters of a reply. It is a cheap signal: a reply without it suggests that your instructions dropped out of Claude's context, so review what changed since the last reply that had it. Settings and results are stored in `~/.research-guard` (or `$RESEARCH_GUARD_HOME`), outside your projects. To compare turns, the hook saves the state of your files as unreferenced git objects in the repository, which are never pushed and which git cleans up by itself. Untracked files whose names look like secrets are skipped, and so are untracked files above 5 MB and tracked files above 50 MB. When a skipped file changes, the message says that it was not checked, except for `.env` files and large new JSON files.
 
 ## 2. Delegate independent cross-model reviews (`guard.py`)
 

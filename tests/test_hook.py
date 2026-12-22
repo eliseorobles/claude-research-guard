@@ -318,6 +318,9 @@ class SnapshotTests(HookCase):
         self.assertTrue(message.startswith("INCOMPLETE"), message)
         self.assertIn(": api_key.py.", message)
         self.prompt()
+        self.write("train_key.yaml", "lr: 0\n")
+        self.assertIn(": train_key.yaml.", self.stop("Done."))
+        self.prompt()
         self.assertIsNone(self.stop("Done."))
 
     def test_a_failed_snapshot_does_not_leave_an_older_one_in_use(self):

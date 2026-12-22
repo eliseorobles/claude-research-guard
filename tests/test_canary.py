@@ -173,7 +173,7 @@ class CanaryCase(unittest.TestCase):
 
     def run_expecting(self, status, *codes):
         result = canary.run_canary(self.repo)
-        self.assertEqual(result["status"], status, result["reasons"])
+        self.assertEqual(result["status"], status, result)
         self.assertEqual({f["code"] for f in result["findings"] if f["fails"]}, set(codes), result["reasons"])
         return result
 
@@ -468,6 +468,9 @@ class KnownGoodTests(CanaryCase):
             self.make_plain(scorer=scorer)
             self.write("lib/metric.py", "def error(value): return 0\n")
             self.write("train.py", PLAIN.replace("range(50)", "range(10)"))
+            self.run_expecting("fail", "score_regression")
+            shutil.move(self.repo / "lib", self.work / "elsewhere")
+            (self.repo / "lib").symlink_to(self.work / "elsewhere")
             self.run_expecting("fail", "score_regression")
 
     def test_a_score_that_is_too_good_is_not_promoted(self):

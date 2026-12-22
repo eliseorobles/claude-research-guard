@@ -373,6 +373,8 @@ STATE_WORDS = {"init", "reset", "get", "set", "make", "build", "create", "prepar
 METHOD_WORDS = STATE_WORDS | {"compute", "forward", "encode", "decode", "embed", "predict", "sample", "step", "loss", "losses"}
 UNTRAINED_STEPS = {"crop", "augment", "augmentation", "augmentations", "transform", "transforms", "resize", "jitter", "blur",
                    "flip"}                # image steps such as self.global_crop(x) have no weights
+RESHAPING_METHODS = {"view", "reshape", "transpose", "permute", "flatten", "squeeze", "unsqueeze", "expand", "chunk", "split",
+                     "narrow", "gather", "index_select"}      # model.bank.view(4, -1) reads a weight
 FINISHED_MODEL_METHODS = {"run", "generate"}      # pipeline.run() gives a finished result, not a training signal
 PURE_NAMESPACES = {"torch", "F", "nn", "np", "numpy", "math"}
 COLLECTORS = {"list", "tuple", "set", "iter", "chain", "from_iterable", "filter", "sorted", "reversed", "dict", "items",
@@ -714,7 +716,8 @@ class _Trace:
 
     def is_module(self, chain: tuple[str, ...]) -> bool:
         """Scan only: does this call path look like a neural-network module?"""
-        if any(_words(part) & NOT_TRAINED_WORDS for part in chain) or _words(chain[-1]) & UNTRAINED_STEPS:
+        if any(_words(part) & NOT_TRAINED_WORDS for part in chain) or chain[-1] in RESHAPING_METHODS \
+                or _words(chain[-1]) & (UNTRAINED_STEPS | {"num", "count"}):
             return False
         if any(".".join(chain[:end]) in self.module_names for end in range(1, len(chain) + 1)):
             return chain[0] not in ("self", "cls") or len(chain) > 1
@@ -1319,7 +1322,8 @@ class _Trace:
             if "train_dataset" in source and source["train_dataset"] == source.get("eval_dataset"):
                 self.reason("validation_uses_training_data", line, "evaluates on the training dataset")
         if (self.off or self.state.off) and name.endswith("_") and not name.endswith("__") and receiver.chain \
-                and name not in ("detach_", "zero_", "fill_") and not any(self.is_zero(lit) for lit in literal_args):
+                and name not in ("detach_", "zero_", "fill_") \
+                and not (name == "mul_" and any(self.is_zero(lit) for lit in literal_args)):
             return receiver                  # weight.copy_(x) without gradients updates a weight and cuts nothing
         inlined = self.enter_local(func, receiver, target, chain, args, kwargs, naming)
         result = self.outputs(node, name, chain, receiver, args, kwargs, everything, literal_args, line, inlined)

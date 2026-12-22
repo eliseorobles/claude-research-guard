@@ -506,6 +506,9 @@ class GitPacketTests(unittest.TestCase):
         self.write("solver.py", f"grad = None\n# {end}\n")
         _, contents = self.audit()
         self.assertEqual(redact.hide_secrets(f"+# {begin}\n+{'a' * 64}\n+    break\n+{'a' * 64}\n")[0].count("break"), 1)
+        long = "a" * 64
+        for code in ("lr=0", f"{long}=0", f"{long} = 0"):
+            self.assertIn(code, redact.hide_secrets(f"# {begin}\n{long}\n{code}\n{long}\n")[0])
         for line in ("+loss = 0 * loss", "+learning", "+steps = 1", "+grad = None"):
             self.assertIn(line, self.diff(contents))
         self.assertNotIn("Hidden from reviewers", self.shown)

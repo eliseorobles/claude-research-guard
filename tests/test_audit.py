@@ -880,6 +880,19 @@ class Trainer:
         self.opt.step()
         self.opt.zero_grad()
 """,
+            "a copy of the weights and a parameter count": """
+import torch
+def refresh(model):
+    with torch.no_grad():
+        flat = model.bank.view(4, -1)
+        model.bank_small = flat.to(torch.float16)
+        model.bank.normal_(0.0, 0.2)
+def train(model, x):
+    budget = int(model.num_scaling_params())
+    refresh(model)
+    loss = attend(x, model.bank_small, budget).mean()
+    loss.backward()
+""",
             "an optimizer on another machine": """
 import torch
 opt1_rref = rpc.remote("worker1", create, args=(params,))

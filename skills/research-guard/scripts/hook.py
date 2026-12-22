@@ -138,12 +138,18 @@ def snapshot(root, unread=None):
             return tracked  # deleted
         if not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
             return False
-        private = not tracked and looks_secret(path)
-        if unread is not None and kind(path) and (
-                private and path.endswith((".py", ".ipynb")) or tracked and info.st_size > MAX_TRACKED):
+        if tracked:
+            read = info.st_size <= MAX_TRACKED
+        elif kind(path) not in ("rule", "code"):
+            return False
+        else:
+            read = info.st_size <= MAX_FILE and not looks_secret(path)
+        # A new .env file is expected to hold secrets, and a large new JSON file is usually output.
+        quiet = not tracked and (PurePosixPath(path).name.startswith(".env") or
+                                 info.st_size > MAX_FILE and path.endswith(".json"))
+        if not read and not quiet and unread is not None and kind(path):
             unread[path] = [info.st_size, info.st_mtime_ns]
-        return info.st_size <= MAX_TRACKED if tracked else (
-            info.st_size <= MAX_FILE and kind(path) in ("rule", "code") and not private)
+        return read
 
     with tempfile.TemporaryDirectory(prefix="research-guard-") as temporary:
         index = Path(temporary, "index")

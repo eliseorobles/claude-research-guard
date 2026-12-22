@@ -113,6 +113,8 @@ def tree_digest(folder, names):
 def copy_working_tree(repo, names, target):
     for name in names:
         source, copy = repo / name, target / name
+        if any((repo / parent).is_symlink() for parent in Path(name).parents):
+            continue  # a link replaced this folder; the link itself is copied
         copy.parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir() and not source.is_symlink():
             shutil.copytree(source, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
@@ -220,10 +222,11 @@ def python_path(config, repo, copy):
     """The user's PYTHONPATH, with folders of the real project replaced by the same folders of the copy."""
     found = []
     for entry in filter(None, config["env"].get("PYTHONPATH", os.environ.get("PYTHONPATH", "")).split(os.pathsep)):
-        folder = (copy / entry).resolve()  # an absolute entry stays as it is
-        if repo.resolve() in (folder, *folder.parents):
-            folder = copy / folder.relative_to(repo.resolve())
-        found.append(str(folder))
+        given = Path(os.path.abspath(copy / entry))  # an absolute entry stays as it is
+        # Judge by the name first: a link inside the project could now lead anywhere.
+        inside = (copy / folder.relative_to(root) for folder in (given, given.resolve())
+                  for root in (repo, repo.resolve()) if root in (folder, *folder.parents))
+        found.append(str(next(inside, given)))
     return found
 
 
