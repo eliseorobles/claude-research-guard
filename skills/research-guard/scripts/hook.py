@@ -19,7 +19,7 @@ import time
 import unicodedata
 
 LIMITS = {"session-start": 8, "prompt-submit": 20, "stop": 280}  # seconds, below the hooks.json timeouts
-MAX_FILE = 5_000_000
+MAX_FILE, MAX_TRACKED = 5_000_000, 50_000_000  # bytes; larger files are not compared
 MAX_LINES = 12
 COMMAND = f"python3 {shlex.quote(str(Path(__file__).resolve()))}"
 # What counts as training or scoring code, configuration, rules for Claude, and data.
@@ -126,13 +126,16 @@ def kind(path):
 
 def snapshot(root):
     """Write the working tree as a git tree, through a private copy of the index."""
+    from redact import looks_secret
+
     def wanted(path, tracked):
         try:
             info = os.lstat(root / path)
         except OSError:
             return tracked  # deleted
-        return (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)) and info.st_size <= MAX_FILE and (
-            tracked or kind(path) in ("rule", "code"))
+        return (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)) and (
+            info.st_size <= MAX_TRACKED if tracked else
+            info.st_size <= MAX_FILE and kind(path) in ("rule", "code") and not looks_secret(path))
 
     with tempfile.TemporaryDirectory(prefix="research-guard-") as temporary:
         index = Path(temporary, "index")
@@ -175,7 +178,7 @@ def changed_files(root, old, new):
         before = next(fields)
         path = next(fields) if status[0] in "RC" else before
         group = kind(path) or kind(before)
-        if group and "160000" not in (old_mode, new_mode) and not (group == "data" and status[0] in "ARC"):
+        if group and "160000" not in (old_mode, new_mode) and not (group == "data" and status[0] in "AC"):
             files.append({"path": path, "before": before, "kind": group,
                           "old": old_blob if status[0] != "A" else None, "new": new_blob if status[0] != "D" else None})
     return files
@@ -235,7 +238,9 @@ def code_checks(root, base, end, files, reply, report):
         before, after = (audit.scan_files(root, texts(root, sources, side)) for side in ("old", "new"))
         fresh = new_findings(before["reasons"], after["reasons"])
         report.problems += fresh
-        report.notes += new_findings(before["notes"], after["notes"])
+        unfinished = [note for note in after["notes"] if note.startswith("analysis_incomplete")]
+        report.not_run += unfinished
+        report.notes += [note for note in new_findings(before["notes"], after["notes"]) if note not in unfinished]
         report.facts.append(f"Code scan: {len(fresh)} new findings.")
 
     report.attempt("The change check", changes)
@@ -261,6 +266,19 @@ def training_check(root, report):
             raise RuntimeError("; ".join(reasons) or f"status {result['status']}")
         return result
     return report.attempt("The short training run", run) or {}
+
+
+def check_links(root, project, files, report):
+    """Data that git ignores can change in a turn that changes nothing else, and then no training run starts."""
+    import canary
+    changed = canary.changed_links(root)
+    if changed and not files and changed != project.get("links"):
+        names = sorted(changed)
+        report.problems.append(
+            "Data for the short training run differs from the known-good version: " + ", ".join(names[:3])
+            + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            + ". If that is intended, set the canary up again.")
+    project["links"] = changed
 
 
 def shown(value):
@@ -302,6 +320,9 @@ def update_known_good(root, project, end, report):
     if canary.advance(root, passed["result"]):
         report.facts.append(f"Known-good version: updated to {git(root, 'rev-parse', '--short', 'HEAD').strip()}.")
         project.update(passed=None, since=None)
+    else:
+        report.facts.append("Known-good version: not updated, because the score is suspiciously good or the code or data "
+                            "moved on since the run. If a better score is real, set the canary up again.")
 
 
 # --- hook events -----------------------------------------------------------------------------------
@@ -339,7 +360,7 @@ def prompt_submit(data):
         session["told"] = name
     # An interrupted turn never reached Stop, so its older base stays and its edits are still checked.
     if not session.get("open"):
-        session.update(open=True, started=time.time())
+        session.update(open=True, started=time.time(), base=None)  # an older base would blame this turn for more
         if is_git:
             session["error"] = "the snapshot at the start of the turn did not finish"
             save(path, session)
@@ -408,9 +429,11 @@ def stop(data):
             result = training_check(root, report)
         elif canary_set_up is False:
             report.facts.append("Short training run: not set up, so results were not tested.")
+    project = load(folder / "hook.json")
+    if canary_set_up:
+        report.attempt("The check of linked data", lambda: check_links(root, project, files, report))
     good = not (report.problems or report.doubts or report.not_run)
 
-    project = load(folder / "hook.json")
     if end and canary_set_up:  # otherwise there is no known-good version to protect
         since = project.get("since") or {"tree": base, "replies": [], "name_missing": False}
         since["replies"] = [("\n\n".join([*since["replies"], reply]))[-100_000:]]

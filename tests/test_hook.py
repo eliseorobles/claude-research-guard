@@ -72,6 +72,8 @@ STUBS = {
         def run_canary(repo):
             called("canary")
             return PLAN["canary"]
+        def changed_links(repo):
+            return PLAN.get("links", {})
         def advance(repo, result):
             head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
             called("advance", status=result["status"], head=head)
@@ -99,7 +101,8 @@ class HookCase(unittest.TestCase):
 
     def install(self):
         self.scripts.mkdir()
-        shutil.copy(SCRIPTS / "hook.py", self.scripts)
+        for name in ("hook.py", "redact.py"):
+            shutil.copy(SCRIPTS / name, self.scripts)
         for name, source in STUBS.items():
             (self.scripts / name).write_text(textwrap.dedent(source))
 
@@ -296,6 +299,27 @@ class SnapshotTests(HookCase):
         self.assertNotIn("did not run", message)
         self.assertEqual(self.git("ls-files", "nested", "huge.json"), "")
 
+    def test_an_untracked_secret_is_not_copied_into_the_repository(self):
+        self.write(".env", "TOKEN=private\n")
+        blob = self.git("hash-object", ".env").strip()
+        self.prompt()
+        self.stop("Done.")
+        found = subprocess.run(["git", "cat-file", "-e", blob], cwd=self.repo, capture_output=True)
+        self.assertNotEqual(found.returncode, 0)
+
+    def test_a_failed_snapshot_does_not_leave_an_older_one_in_use(self):
+        self.prompt()
+        self.stop("Done.")
+        index = self.repo / ".git/index"
+        good = index.read_bytes()
+        index.write_bytes(b"broken")
+        self.prompt()
+        index.write_bytes(good)
+        self.write("train.py", "lr = 2\n")
+        message = self.stop("Changed lr to 2.")
+        self.assertTrue(message.startswith("INCOMPLETE"), message)
+        self.assertIn("cannot cover the whole turn", message)
+
     def test_a_command_in_the_repository_settings_is_not_run(self):
         marker = self.home.parent / "ran"
         self.git("config", "core.fsmonitor", f"touch {marker}; false")
@@ -440,7 +464,7 @@ class StopTests(HookCase):
         self.write("train.py", "note = 1\n")
         message = self.stop("note")
         self.assertTrue(message.startswith("INCOMPLETE"), message)
-        self.assertEqual(message.count("the time limit was reached"), 3)
+        self.assertEqual(message.count("the time limit was reached"), 4)
         self.assertEqual([c["call"] for c in self.calls()], ["diffcheck"])
 
     def test_a_cancelled_hook_says_nothing_and_the_turn_is_checked_next_time(self):
@@ -613,6 +637,17 @@ class KnownGoodTests(HookCase):
         self.assertEqual(len(self.calls("advance")), 1)
 
 
+class LinkedDataTests(HookCase):
+    def test_a_silent_edit_of_ignored_data_is_reported_once(self):
+        self.stub = {"canary": PASSED, "links": {"data/val.json": [3, "abc"]}}
+        self.prompt()
+        message = self.stop("Done.")
+        self.assertTrue(message.startswith("FAIL"), message)
+        self.assertIn("data/val.json", message)
+        self.prompt()
+        self.assertIsNone(self.stop("Done."))
+
+
 class RealModuleTests(HookCase):
     """The same hook with the real change check, scan and training check beside it."""
 
@@ -621,6 +656,15 @@ class RealModuleTests(HookCase):
         if missing:
             self.skipTest(f"not built yet: {missing}")
         shutil.copytree(SCRIPTS, self.scripts, ignore=shutil.ignore_patterns("__pycache__"))
+
+    def test_a_file_too_large_to_follow_is_incomplete(self):
+        self.write("train.py", "import torch\n" + "x = 1\n" * 10_001 + "lr = 1\n")
+        self.commit()
+        self.prompt()
+        self.write("train.py", "import torch\n" + "x = 1\n" * 10_001 + "lr = 2\n")
+        message = self.stop("I changed lr from 1 to 2.")
+        self.assertTrue(message.startswith("INCOMPLETE"), message)
+        self.assertIn("too large to follow", message)
 
     def test_a_silent_learning_rate_cut_fails_and_an_explained_one_passes(self):
         source = "import torch\nlearning_rate = {}\nopt = torch.optim.AdamW(model.parameters(), lr=learning_rate)\n"

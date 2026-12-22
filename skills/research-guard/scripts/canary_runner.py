@@ -12,7 +12,7 @@ import runpy
 import signal
 import sys
 
-WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 CHANGES = {"os.mkdir": 1, "os.remove": 1, "os.rename": 2, "os.rmdir": 1, "os.truncate": 1}
 SETTINGS = (bool, int, float, str, tuple, list)
 
@@ -223,7 +223,7 @@ def main():
         except Exception as error:
             report = {"error": f"{type(error).__name__}: {error}"}
         with open(plan["report"], "w", encoding="utf-8") as stream:
-            json.dump(report, stream)
+            json.dump(report, stream, default=str)  # an optimizer setting can be a tensor
 
 
 if __name__ == "__main__":

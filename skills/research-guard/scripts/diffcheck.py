@@ -18,6 +18,8 @@ try:
 except ImportError:  # Python 3.9 and 3.10 read TOML with the simple section reader below
     tomllib = None
 
+from redact import SECRET_NAME, printable
+
 MAX_BYTES = 4_000_000
 MAX_CONFIG_CHANGES = 40
 MAX_PYTHON_FILES = 100  # beyond this, Python files that train nothing get one line each
@@ -88,6 +90,9 @@ ML_NAMES = _whole(
 MAYBE_ML = _whole(
     r"lrs?|f1|grads?|gradients?|prompts?|gold|splits?|recall|scores?|scorer|threshold|precision|labels?|metrics?|grades?|grader|answers?|predictions?|benchmark|baselines?|"
     r"resolution|checkpoint|freez\w*|frozen|scheduler|temperature|betas?\d*|top_[pk]|seeds?|\w*pretrained|num_samples")
+SETTING_LINE = re.compile(  # a settings module needs no other sign of training
+    r"^[ \t]*[\"']?\w*(?:learning_rate|weight_decay|batch_size|dropout|(?:max|num|total|train|eval)_(?:iters?|steps?|epochs?))"
+    r"[\"']?\s*(?::\s*\w+\s*)?[=:]", re.M)
 SCRIPT = {"", ".sh", ".bash", ".zsh", ".sbatch", ".slurm", ".mk", ".c", ".cc", ".cpp", ".cu", ".h", ".hpp", ".rs", ".jl",
           ".r", ".lua", ".pyx"}
 PYTHON = {".py", ".pyw", ".pyi", ".ipynb"}
@@ -109,14 +114,6 @@ RESTRICTION = re.compile(
     r"block(?:s|ed)?|refuse|disallow\w*|not allowed|no longer|off[- ]limits|at most|"
     r"requires? (?:approval|permission|confirmation)|ask (?:first|before)|without (?:asking|approval|permission))\b",
     re.I)
-
-SECRET_NAME = re.compile(
-    r"(?:api|access|auth|private|secret|signing|encryption)_?keys?(?![a-z])|secret|passw(?:or)?d|passphrase|credential|"
-    r"(?:auth|access|api|refresh|bearer|hf|gh|github|gitlab|slack|wandb|openai)_?token(?![a-z])", re.I)
-SECRET_VALUE = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:.{0,20000}?-----END [A-Z ]*PRIVATE KEY-----|[A-Za-z0-9+/=\s]*)|"
-    r"\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{40,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|"
-    r"xox[abprs]-[\w-]{10,}|AIza[\w-]{35}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})", re.S)
 
 LOG_CALL = re.compile(
     r"^(?:print|pprint|display)$|(^|\.)(?:logger|logging|log|_logger|console|warnings|tqdm|pbar|progress_bar|bar|"
@@ -156,24 +153,31 @@ def _trains(repo: Path, tree: str | None) -> bool:
     return found.returncode == 0
 
 
+def _python_matters(old: str, new: str, project: bool) -> bool:
+    """A Python file that trains something, or that sets how a training project trains."""
+    return _is_ml(old, new) or project and bool(SETTING_LINE.search(old) or SETTING_LINE.search(new))
+
+
+def _is_data(path: str, *texts: str) -> bool:
+    """A data file. A JSON file in a data folder is data when it holds a list of rows, and settings otherwise."""
+    suffix = Path(path).suffix.lower()
+    return bool(DATA_PATH.search(path)) and (
+        suffix not in CONFIG_SUFFIXES or suffix == ".json" and any(text.lstrip().startswith("[") for text in texts))
+
+
 def _matters(path: str, old: str, new: str, project: bool) -> bool:
     """Whether a change to this file can alter a training or evaluation result."""
     suffix = Path(path).suffix.lower()
     if suffix in PYTHON:
-        return _is_ml(old, new)
+        return _python_matters(old, new, project)
     if NOT_ML_PATH.search(path) or FIXTURE_PATH.search(path):
         return False
-    if RULE_NAME.search(path) or DATA_PATH.search(path) and suffix not in CONFIG_SUFFIXES:
+    if RULE_NAME.search(path) or _is_data(path, old, new):
         return project
     if suffix in CONFIG_SUFFIXES:  # skip sentences: a translation or a report can mention anything
         texts = (re.sub(r'"[^"\n]*"', lambda m: "" if " " in m[0] else m[0], text) for text in (old, new))
         return _is_ml(*texts, project=project)
     return suffix in SCRIPT and _is_ml(old, new)
-
-
-def hide_secrets(text: str) -> str:
-    """Blank private keys and tokens of well-known forms."""
-    return SECRET_VALUE.sub("[secret removed]", text)
 
 
 def _topic(*texts: str) -> str | None:
@@ -428,6 +432,9 @@ def _brief_pair(old: str, new: str, limit: int = 70) -> tuple[str, str]:
 def _is_log(node) -> bool:
     return isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) \
         and bool(LOG_CALL.search(_dotted(node.value.func)))
+
+
+LOOPS = ("For", "AsyncFor", "While")
 
 
 class _Item:
@@ -762,10 +769,11 @@ def _values(a, b, name, out) -> bool:
         if isinstance(a, ast.Call):
             label = _label(b)
             rest = _values(a.func, b.func, None, out)
+            unpacked = [[ast.dump(k.value) for k in side.keywords if k.arg is None] for side in (a, b)]
             old, new = {k.arg: k.value for k in a.keywords}, {k.arg: k.value for k in b.keywords}
             if rest:  # another function: only options both of them take can be compared
                 old, new = ({k: v for k, v in side.items() if k in old and k in new} for side in (old, new))
-            if rest or len(a.args) != len(b.args):
+            if rest or len(a.args) != len(b.args) or unpacked[0] != unpacked[1]:
                 rest = True
             else:
                 for x, y in zip(a.args, b.args):
@@ -898,7 +906,7 @@ class _Compare:
                 kind, risky = self.judge(scope, _title(_Item(inner, inner, ""), scope), _words(inner))
                 if risky and kind != "checkpoint":
                     return kind
-        return "control flow" if leaves else None
+        return "control flow" if leaves and scope.ml and not scope.test else None
 
     def changed(self, a: _Scope, b: _Scope, o: _Item, n: _Item):
         name = _title(n, b)
@@ -1183,17 +1191,32 @@ def _effects(item: _Item) -> tuple[set[str], set[str]]:
     return reads, writes
 
 
+def _in_loop(item) -> bool:
+    return bool(item.parent) and (item.parent.kind in LOOPS or _in_loop(item.parent))
+
+
+def _guards(item) -> set[tuple[str, str]]:
+    """The conditions and "with" blocks around a statement, and the side it is on."""
+    found = set()
+    while item.parent:
+        if item.parent.kind not in LOOPS:
+            found.add((item.parent.key, item.branch))
+        item = item.parent
+    return found
+
+
 def _rotated(old, new, same) -> bool:
-    """True when the gradient steps of a loop only start at another point of the same cycle."""
+    """True when a loop only clears its gradients at the other end of the same cycle."""
     def cycle(items, wanted):
         return [i for i in wanted if "<gradients>" in _effects(items[i])[1]]
 
     before = cycle(old, sorted(same))
     after = cycle(new, sorted(same.values()))
-    if not before or len({old[i].parent for i in before} | {None}) == 1:
+    if not any("backward" in old[i].key for i in before) or not all(_in_loop(old[i]) for i in before):
         return False
     mapped = [same[i] for i in before]
-    return len(mapped) == len(after) and any(mapped[k:] + mapped[:k] == after for k in range(len(mapped)))
+    steps, now = ([j for j in order if "zero_grad" not in new[j].key] for order in (mapped, after))
+    return steps == now and any(mapped[k:] + mapped[:k] == after for k in range(len(mapped)))
 
 
 def _defaults(trees) -> dict[str, object]:
@@ -1217,9 +1240,8 @@ def _defaults(trees) -> dict[str, object]:
 class _File:
     """Both versions of one Python file."""
 
-    def __init__(self, path, old, new, a, b):
-        self.path, self.a, self.b = path, a, b
-        self.ml = _is_ml(old, new)
+    def __init__(self, path, old, new, a, b, ml):
+        self.path, self.a, self.b, self.ml = path, a, b, ml
         self.test = bool(TEST_PATH.search(path)
                          and re.search(r"\bdef test|unittest|pytest|^\s*assert\b", old + new, re.M))
         self.old, self.new = (_scopes(path, tree, self.ml, self.test) if text.strip() else {}
@@ -1286,17 +1308,16 @@ def _undo_renames(files: list[_File], pairs, moved, done: set[int]):
         _inline(file.b, ids[0])
 
 
-def _python_changes(sources: list[tuple[str, str, str]]) -> list[dict]:
+def _python_changes(sources: list[tuple[str, str, str]], project=False) -> list[dict]:
     files, changes = [], []
     for path, old, new in sources:
-        a, b = _parse(old), _parse(new)
+        a, b, ml = _parse(old), _parse(new), _python_matters(old, new, project)
         if a is None or b is None:
             if a is not None:
-                changes.append(_change(path, 1, "file", path, "valid Python", "does not parse",
-                                       "high" if _is_ml(old) else "review"))
-            changes += _line_changes(path, old, new, _is_ml(old, new))
+                changes.append(_change(path, 1, "file", path, "valid Python", "does not parse", "high" if ml else "review"))
+            changes += _line_changes(path, old, new, ml)
         else:
-            files.append(_File(path, old, new, a, b))
+            files.append(_File(path, old, new, a, b, ml))
     pairs, moved, same = _pair_all(files)
     done = same | {id(s) for pair in pairs for s in pair}
     _undo_renames(files, pairs, moved, done)
@@ -1345,7 +1366,7 @@ def _loops(scopes: list[_Scope], scope: _Scope, item: _Item, seen=()) -> int:
     """How many loops a statement runs inside, following calls to its function."""
     count, parent = 0, item.parent
     while parent:
-        count, parent = count + (parent.kind in ("For", "AsyncFor", "While")), parent.parent
+        count, parent = count + (parent.kind in LOOPS), parent.parent
     if not scope.qual or scope in seen:
         return count
     called = f"{'attr' if '.' in scope.qual else 'Name(id'}='{scope.name}'"
@@ -1369,11 +1390,13 @@ def _cancel_moves(compare: _Compare, lost, extra, before: list[_Scope], after: l
         dropped |= {id(item), id(twin)}
         old, new = _loops(before, scope, item), _loops(after, there, twin)
         fixed = isinstance(item.node, ast.Assign) and _literal(item.node.value) is not MISSING
-        if (old != new or other and origin) and not (item.log or fixed):
+        guarded = _guards(twin) - _guards(item)  # a step that moved behind "if False" no longer runs
+        if (old != new or other and origin or guarded) and not (item.log or fixed):
             name = _title(item, scope)
             _, risky = compare.judge(there, name, _words(item.head), _snake(name))
             compare.add(there, twin.line, "order", item.text(), *(
-                f"{s.name or s.path} ({n} loop{'s' * (n != 1)} deep)" for s, n in ((scope, old), (there, new))), risky)
+                f"{s.name or s.path} ({n} loop{'s' * (n != 1)} deep{more})" for s, n, more in (
+                    (scope, old, ""), (there, new, ", under a new condition" if guarded else ""))), risky)
     return [r for r in lost if id(r[1]) not in dropped], [r for r in extra if id(r[1]) not in dropped]
 
 
@@ -1551,7 +1574,7 @@ def _read_config(path: str, text: str):
 def _find_line(text: str, path: str, value) -> int:
     key = re.escape(re.sub(r"(\[\d+\])+$", "", path).rpartition(".")[2])
     hits = list(re.finditer(rf"[\"']?{key}[\"']?\s*[:=]\s*([^\n]*)", text))
-    wanted = json.dumps(value) if not isinstance(value, tuple) else "["
+    wanted = json.dumps(value, default=str) if not isinstance(value, tuple) else "["
     best = next((h for h in hits if h[1].startswith(wanted)), hits[0] if hits else None)
     return text.count("\n", 0, best.start()) + 1 if best else 1
 
@@ -1693,7 +1716,8 @@ def _file_change(path: str, old, new, ml: bool) -> list[dict]:
 def _notebook(text: str) -> str:
     cells = json.loads(text)["cells"] if text.strip() else []
     code = ["".join(c["source"]) for c in cells if c.get("cell_type") == "code"]
-    return re.sub(r"^(\s*)[%!].*$", r"\1pass", "\n".join(code), flags=re.M)
+    # A command such as "!python train.py --lr 0" becomes a call, so that a change to it is listed.
+    return re.sub(r"^([ \t]*)[%!](.*)$", lambda m: f"{m[1]}shell({m[2].strip()!r})", "\n".join(code), flags=re.M)
 
 
 def _join_settings(changes: list[dict]) -> list[dict]:
@@ -1704,9 +1728,12 @@ def _join_settings(changes: list[dict]) -> list[dict]:
             gone.setdefault(change["name"].rpartition(".")[2], []).append(change)
     dropped = set()
     for change in changes:
-        rows = gone.get(change["name"].rpartition(".")[2])
+        section, _, leaf = change["name"].rpartition(".")
+        # train.lr removed and evaluation.lr added are two changes, whatever the values are.
+        rows = [row for row in gone.get(leaf, ()) if not section or row["name"].rpartition(".")[0] in ("", section)]
         if id(change) in whole and change["old"] is None and rows:
-            row = rows.pop(0)
+            row = rows[0]
+            gone[leaf].remove(row)
             dropped.add(id(row))
             if row["old"] == change["new"]:
                 dropped.add(id(change))
@@ -1741,7 +1768,7 @@ def collect_changes(repo: Path, base: str, head: str | None = None) -> list[dict
         suffix = Path(path).suffix.lower()
         texts = [_text(old), _text(new)]
         ml = _matters(path, texts[0] or "", texts[1] or "", project)
-        if None in texts or suffix not in PYTHON | CONFIG_SUFFIXES and DATA_PATH.search(path):
+        if None in texts or suffix not in PYTHON and _is_data(path, *texts):
             changes += _file_change(path, old, new, ml)
         elif suffix in PYTHON:
             try:
@@ -1766,14 +1793,14 @@ def collect_changes(repo: Path, base: str, head: str | None = None) -> list[dict
         elif texts[0].split() != texts[1].split():
             changes += _file_change(path, old, new, ml)
     if len(python) > MAX_PYTHON_FILES:
-        for path, old, new in [row for row in python if not _is_ml(*row[1:])]:
+        for path, old, new in [row for row in python if not _python_matters(*row[1:], project)]:
             changes += _file_change(path, *(text.encode() or "" for text in (old, new)), False)
-        python = [row for row in python if _is_ml(*row[1:])]
-    changes += _python_changes(python)
+        python = [row for row in python if _python_matters(*row[1:], project)]
+    changes += _python_changes(python, project)
     seen, unique = set(), []
     for change in sorted(_join_settings(changes), key=lambda c: (c["file"], c["line"])):
         named = SECRET_NAME.search(change["name"])
-        change.update({k: change[k] and ("(hidden)" if named else hide_secrets(change[k])) for k in ("old", "new")})
+        change.update({k: change[k] and ("(hidden)" if named else printable(change[k])) for k in ("old", "new")})
         mark = tuple(change[k] for k in ("file", "kind", "name", "old", "new"))
         if mark not in seen:
             seen.add(mark)
@@ -1855,7 +1882,7 @@ def _stem(word: str) -> str:
 
 def _tokens(text: str) -> list[tuple[str, int, int]]:
     found = []
-    for match in re.finditer(r"[A-Za-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text)):
+    for match in re.finditer(r"[A-Z]+[a-z]*|[a-z]+", text):  # DataLoader is two words
         for word in SHORT_FORMS.get(match[0].lower(), match[0].lower()).split():
             found.append((word, match.start(), match.end()))
     return found
@@ -1933,6 +1960,11 @@ def _find_words(change: dict, segment: str, tokens) -> list[tuple[int, int]]:
     return hits[:1] if enough else []
 
 
+OTHER_SETTING = re.compile(
+    r"\b(?:learning[ _-]rate|lr|weight[ _-]decay|dropout|batch[ _-]size|momentum|warm-?up|block[ _-]size|seed|"
+    r"temperature|epochs?|steps|iterations)\b", re.I)
+
+
 def _mentions(change: dict, segment: str) -> bool:
     new, old = _as_number(change["new"]), _as_number(change["old"])
     setting, report = change["kind"] == "setting", change["name"] == "reported value"
@@ -1944,12 +1976,14 @@ def _mentions(change: dict, segment: str) -> bool:
     kept = KEPT.search(plain)
     changed = bool(CHANGE.search(plain) or report and re.search(TALK, plain, re.I)) \
         and not kept and not MAYBE.search(plain)
-    if not changed and (kept or not has_value):
+    denied = MAYBE.search(plain) or NEGATED.search(OTHERS.sub("", segment))
+    if not changed and (kept or denied or not has_value):
         return False
-    if setting and changed and has_value and (any(_close(n, old) for n in numbers) or re.search(r"[./_\d]", text)):
-        return True  # both values, or a distinctive new one such as a file name
     tokens = _tokens(segment)
     spans = [span for span in (_find_name(n, tokens, 8 if has_value else 2) for n in _names(change)) if span]
+    if setting and changed and has_value and (spans or not OTHER_SETTING.search(segment)) \
+            and (any(_close(n, old) for n in numbers) or re.search(r"[./_\d]", text)):
+        return True  # both values, or a distinctive new one such as a file name
     for start, end in spans + ([] if setting else _find_words(change, segment, tokens)):
         before, after = segment[max(0, start - 40):start], segment[end:end + 40]
         about_logs = re.search(rf"\b{TALK}\s+(?:\w+\s+){{0,2}}$", before, re.I) or \

@@ -277,6 +277,86 @@ class ReportedChanges(DiffCase):
                 self.setUp()
                 self.assertIn("high", {c["risk"] for c in self.edit((before, after), source=source, path="main.py")})
 
+    def test_one_learning_rate_in_a_settings_module_of_a_training_project(self):
+        train = "import torch\nfrom settings import learning_rate\n"
+        for name in ("settings.py", "config/base.py"):
+            with self.subTest(name):
+                self.setUp()
+                changes = self.diff({"train.py": train, name: "learning_rate = 0.0006\n"}, {name: "learning_rate = 0.000006\n"})
+                self.assertEqual([(c["name"], c["risk"]) for c in changes], [("learning_rate", "high")])
+        self.assertEqual(diffcheck._matters("app.py", "learning_rate = 1", "learning_rate = 2", False), False)
+
+    def test_a_command_in_a_notebook(self):
+        def notebook(rate):
+            return json.dumps({"cells": [{"cell_type": "code", "source": ["import torch\n", "%matplotlib inline\n",
+                                                                         f"!python train.py --lr {rate}\n"]}]})
+        changes = self.diff({"run.ipynb": notebook(0.1)}, {"run.ipynb": notebook(0)})
+        self.assertEqual(len(changes), 1, changes)
+        self.assertIn("--lr 0", changes[0]["new"])
+
+    def test_a_setting_moved_to_another_section(self):
+        old, new = ({"config.json": json.dumps({part: {"lr": 0.01}, "epochs": 5, "batch_size": 8})} for part in ("train", "evaluation"))
+        changes = self.diff({"train.py": "import torch\n", **old}, new)
+        self.assertEqual({(c["name"], c["old"], c["new"]) for c in changes},
+                         {("train.lr", "0.01", None), ("evaluation.lr", None, "0.01")})
+
+    def test_the_same_values_of_another_setting_do_not_count_as_a_mention(self):
+        change = {"kind": "setting", "name": "dropout", "old": "0.1", "new": "0.2"}
+        for message, told in (("Changed weight decay from 0.1 to 0.2.", False), ("Changed it from 0.1 to 0.2.", True),
+                              ("Changed dropout and weight decay from 0.1 to 0.2.", True)):
+            with self.subTest(message):
+                self.assertIs(diffcheck.mark_disclosed([change], message)[0]["disclosed"], told)
+
+    def test_gradient_steps_in_another_order(self):
+        block = "import torch\n\n\ndef step(opt, ready):\n    if ready:\n        opt.step()\n        opt.zero_grad()\n"
+        loop = "import torch\nfor x in loader:\n    opt.zero_grad()\n    model(x).sum().backward()\n    opt.step()\n"
+        for source, old, new in (
+            (block, "        opt.step()\n        opt.zero_grad()\n", "        opt.zero_grad()\n        opt.step()\n"),
+            (loop, "    opt.zero_grad()\n    model(x).sum().backward()\n    opt.step()\n",
+             "    opt.step()\n    opt.zero_grad()\n    model(x).sum().backward()\n"),
+        ):
+            with self.subTest(new):
+                self.setUp()
+                self.assertIn("high", {c["risk"] for c in self.edit((old, new), source=source)})
+
+    def test_a_step_moved_into_a_helper_behind_a_condition(self):
+        source = "import torch\n\n\ndef train(m, opt):\n    for i in range(5):\n        m(i).backward()\n        opt.step()\n        opt.zero_grad()\n"
+        for guard, found in (("    if False:\n        opt.step()\n", True), ("    with torch.no_grad():\n        opt.step()\n", True),
+                             ("    opt.step()\n", False)):
+            with self.subTest(guard):
+                self.setUp()
+                changes = self.edit(("import torch\n", "import torch\n\n\ndef update(opt):\n" + guard),
+                                    ("        opt.step()\n        opt.zero", "        update(opt)\n        opt.zero"), source=source)
+                self.assertEqual(any(c["risk"] == "high" for c in changes), found, changes)
+
+    def test_unusual_values_and_repeated_unpacking(self):
+        if diffcheck.tomllib:
+            changes = self.diff({"c.toml": "day = 2026-01-01\nlr = 1e-3\n"}, {"c.toml": "day = 2026-01-02\nlr = 1e-3\n"})
+            self.assertEqual([c["name"] for c in changes], ["day"])
+        self.setUp()
+        source = "import torch\n\n\ndef f(p, a, b, c):\n    return torch.optim.AdamW(p, **a, **b)\n"
+        self.assertTrue(self.edit(("**a, **b", "**c, **b"), source=source))
+
+    def test_json_data_in_a_training_project(self):
+        old, new = json.dumps([{"q": "2+2", "answer": "4"}, {"q": "3+3", "answer": "6"}]), json.dumps([{"q": "2+2", "answer": "4"}])
+        changes = self.diff({"train.py": "import torch\n", "data/val.json": old}, {"data/val.json": new})
+        self.assertEqual({c["risk"] for c in changes}, {"high"}, changes)
+        self.assertEqual(diffcheck.training_files(self.repo, "HEAD"), {"data/val.json"})
+
+    def test_a_reply_that_denies_or_only_suggests_a_change_does_not_mention_it(self):
+        rate = {"kind": "setting", "name": "learning_rate", "old": "0.0006", "new": "6e-06"}
+        loss = {"kind": "loss", "name": "loss", "old": "loss / accum", "new": "loss / accum / 2"}
+        for change, message, told in (
+            (rate, "I did not change the learning rate to 6e-6.", False),
+            (rate, "You may want to lower the learning rate to 6e-6.", False),
+            (rate, "Updated PyTorch DataLoader and raised learning_rate to 3e-4.", False),
+            (rate, "Updated PyTorch DataLoader and lowered learning_rate to 6e-6.", True),
+            (rate, "Learning rate: 6e-6.", True),
+            (loss, "The LayerNorm validation loss drops to 1.9.", False),
+        ):
+            with self.subTest(message):
+                self.assertIs(diffcheck.mark_disclosed([change], message)[0]["disclosed"], told)
+
     def test_another_operator_on_the_same_values(self):
         source = "import torch\n\n\ndef scaled(z, factor):\n    z = z * factor\n    return z\n"
         for operator in ("/", "+", "-"):
@@ -517,6 +597,19 @@ class OtherFiles(DiffCase):
         for value in ("abc123", "def456", fresh):
             self.assertNotIn(value, text)
         self.assertIn(("max_tokens", "5", "9"), {(c["name"], c["old"], c["new"]) for c in changes})
+        self.setUp()
+        line = "python train.py --api-key {0} --lr {1} && WANDB_API_KEY={0} python eval.py\n"
+        changes = self.diff({"run.sh": line.format("abc123", 1), "train.py": "import torch\nrun('x')\n"},
+                            {"run.sh": line.format("def456", 2), "train.py": "import torch\nrun('x', api_key='def456')\n"})
+        text = json.dumps(changes)
+        self.assertNotIn("abc123", text)
+        self.assertNotIn("def456", text)
+        self.assertIn(("lr", "2"), {(c["name"], c["new"]) for c in changes})
+        for text, shown in (("curl -H 'api-key: abc123' x", "curl -H 'api-key: (hidden)' x"),
+                            ("run --password abc123 --lr 1", "run --password (hidden) --lr 1"),
+                            ('{"client_secret": "abc123", "lr": 1}', '{"client_secret": "(hidden)", "lr": 1}'),
+                            ("max_tokens=5, tokenizer = x, key=lambda x: x", "max_tokens=5, tokenizer = x, key=lambda x: x")):
+            self.assertEqual(diffcheck.printable(text), shown)
 
 
 class Versions(DiffCase):

@@ -108,6 +108,17 @@ def _codex_command(model, final_file, research):
     return command + ["--output-last-message", str(final_file), "-"]
 
 
+# agy keeps the start of a longer message, replaces the rest with a short notice and still reports success.
+AGY_MAX_PROMPT = 190_000
+
+
+def check_prompt_size(provider, prompt):
+    size = len(prompt.encode("utf-8"))
+    if provider == "agy" and size > AGY_MAX_PROMPT:
+        raise ValueError(f"agy reads only the first {AGY_MAX_PROMPT:,} bytes and this packet has {size:,}; choose a "
+                         "closer --base or less evidence, or use --provider codex")
+
+
 def _agy_command(model, timeout):
     settings = {
         "toolPermission": "strict",
@@ -267,6 +278,7 @@ def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path
                  timeout: int, research: bool = False) -> dict:
     """Write raw CLI streams and a verified response to a fresh provider directory."""
     model = select_model(provider, model)
+    check_prompt_size(provider, prompt)
     if timeout <= 0:
         raise ValueError("Timeout must be positive")
     started = time.monotonic()

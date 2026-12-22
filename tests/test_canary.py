@@ -363,12 +363,28 @@ class BrokenRunTests(CanaryCase):
 
     def test_linked_data_and_the_real_project_cannot_be_changed(self):
         self.make()
-        for line in ("open('data/train.json', 'w')", "os.remove('data/val.json')", "os.mkdir('data/new')",
+        before = (self.repo / "data/train.json").read_bytes()
+        for line in ("open('data/train.json', 'w')", "open('data/train.json', 'r+b').write(b'X')", "os.remove('data/val.json')", "os.mkdir('data/new')",
                      f"open({str(self.repo / 'model.py')!r}, 'a')"):
             with self.subTest(line):
                 self.write("train.py", PROJECT["train.py"].replace("net = Net()", f"net = Net(); {line}"))
                 self.assertIn("read-only here", self.run_expecting("fail", "run_failed")["reasons"][0])
         self.assertEqual(sorted(p.name for p in (self.repo / "data").iterdir()), ["train.json", "val.json"])
+        self.assertEqual((self.repo / "data/train.json").read_bytes(), before)
+
+    def test_a_run_whose_watcher_left_no_report_is_an_error(self):
+        self.make_plain()
+        self.write("train.py", PLAIN + "\nimport os\nos._exit(0)\n")
+        result = canary.run_canary(self.repo)
+        self.assertEqual(result["status"], "error", result)
+        self.assertIn("left no report", result["reasons"][0])
+
+    def test_a_checkpoint_folder_that_already_holds_files_is_refused(self):
+        self.write("ckpt/model.json", "3")
+        self.write("train.py", "open('ckpt/log', 'w').write('done')")
+        self.commit()
+        with self.assertRaisesRegex(canary.CanaryError, "ckpt already holds files"):
+            self.set_up("train.py", "ckpt", PLAIN_SCORER.replace('["RESEARCH_GUARD_CHECKPOINT"]', '["RESEARCH_GUARD_CHECKPOINT"] + "/model.json"'))
 
     def test_a_path_behind_a_symbolic_link_is_refused_and_nothing_outside_is_deleted(self):
         outside = self.work / "outside"
@@ -383,6 +399,16 @@ class BrokenRunTests(CanaryCase):
                 with self.assertRaisesRegex(canary.CanaryError, "symbolic link"):
                     self.set_up("train.py", checkpoint, PLAIN_SCORER, links=links)
                 self.assertEqual([p.name for p in outside.rglob("*")], ["sub", "precious.txt"])
+
+    def test_a_checkpoint_that_is_itself_a_symbolic_link_is_refused(self):
+        real = self.work / "real.json"
+        real.write_text("keep")
+        self.write("train.py", PLAIN)
+        (self.repo / "model.json").symlink_to(real)
+        self.commit()
+        with self.assertRaisesRegex(canary.CanaryError, "model.json is a symbolic link"):
+            self.set_up("train.py", "model.json", PLAIN_SCORER)
+        self.assertEqual(real.read_text(), "keep")
 
     def test_when_the_canary_itself_cannot_run_it_is_an_error_and_never_a_pass(self):
         self.assertEqual(canary.run_canary(self.repo)["status"], "not_configured")
@@ -425,6 +451,58 @@ class KnownGoodTests(CanaryCase):
         self.assertTrue(canary.advance(self.repo, passed))
         self.assertNotEqual(self.state("known_good")["commit"], first)
         self.assertEqual(self.state("anchor")["commit"], first)
+
+    def test_the_scorer_keeps_the_metric_from_setup_after_known_good_moves(self):
+        self.make()
+        self.edit("model.py", "/ len(rows)", "/ len(rows) / 1000")
+        self.commit()
+        result = self.run_expecting("pass")
+        self.assertTrue(canary.advance(self.repo, result))
+        again = self.run_expecting("pass")
+        self.assertAlmostEqual(again["score"], again["anchor"])
+
+    def test_a_score_that_is_too_good_is_not_promoted(self):
+        self.make_plain()
+        self.write("train.py", PLAIN + "\n# change\n")
+        self.commit()
+        result = self.run_expecting("pass")
+        found = [{"code": "suspicious_improvement", "text": "better", "fails": False}]
+        self.assertFalse(canary.advance(self.repo, {**result, "findings": found}))
+        self.assertTrue(canary.advance(self.repo, result))
+
+    def test_linked_data_that_changed_since_the_run_is_noticed_without_a_run(self):
+        self.make()
+        self.assertEqual(canary.changed_links(self.repo), {})
+        path = self.repo / "data/val.json"
+        path.write_text(path.read_text().replace("0", "1", 1))
+        self.assertEqual(set(canary.changed_links(self.repo)), {"data/val.json"})
+        path.unlink()
+        self.assertEqual(canary.changed_links(self.repo), {"data/val.json": None})
+
+    def test_evaluation_data_read_at_an_unclear_moment_is_pointed_out(self):
+        def reads(setup, training, evaluation):
+            return {"files": {"val.json": {"setup": setup, "training": training, "evaluation": evaluation}}, "linked": {}}
+        for new, old, codes in ((reads(0, 10, 1), reads(0, 0, 1), ["data_files_changed"]), (reads(1, 10, 1), reads(1, 0, 1), ["training_changed"]),
+                                (reads(9, 0, 1), reads(0, 0, 1), ["training_changed"]), (reads(1, 0, 1), reads(1, 0, 1), [])):
+            self.assertEqual([code for code, _ in canary.compare_files(new, old)], codes)
+
+    def test_a_pass_cannot_promote_a_later_failed_run_of_the_same_code(self):
+        self.make_plain()
+        self.write("train.py", PLAIN + "\n# change\n")
+        self.commit()
+        passed = self.run_expecting("pass")
+        with patch.object(canary, "compare", return_value=[("score_regression", "worse")]):
+            self.run_expecting("fail", "score_regression")
+        self.assertFalse(canary.advance(self.repo, passed))
+
+    def test_steps_lost_little_by_little_are_caught_against_the_anchor(self):
+        def run(steps):
+            return {"steps": steps, "params": {}, "calls": {}, "optimizers": [], "files": {}, "linked": {}, "score": 1.0,
+                    "lower_is_better": True, "problems": [], "seconds": 1}
+        self.assertEqual(canary.compare(run(98), run(100), run(100), 0.03), [])
+        found = canary.compare(run(96), run(98), run(100), 0.03)
+        self.assertEqual([code for code, _ in found], ["fewer_optimizer_steps"])
+        self.assertIn("the first version ran 100", found[0][1])
 
     def test_small_losses_in_a_row_are_caught_against_the_anchor(self):
         self.make_plain()

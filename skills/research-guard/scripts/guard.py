@@ -17,8 +17,8 @@ import tempfile
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from diffcheck import hide_secrets
-from providers import observe, run_provider, select_model, stop_all
+from providers import check_prompt_size, observe, run_provider, select_model, stop_all
+from redact import hide_secrets, looks_secret
 
 
 ROUTES = {
@@ -91,11 +91,6 @@ FRAMING = (
 NEUTRAL_BRIEF = ("Audit every change in this packet. This tool built the packet from git; nobody has "
                  "described what the changes were meant to do.\n")
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--ignore-submodules=none", "-M")
-SECRET_PART = re.compile(
-    r".*\.env(\.|$)|.*credentials?|\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|id_(rsa|dsa|ecdsa|ed25519)|kubeconfig"
-    r"|.*\.(pem|p12|pfx|jks|keystore|tfvars|tfstate)$|.*passw(or)?ds?([^a-z]|$)|.*service[-_]?account"
-    r"|(.*[^a-z])?(keys?|secrets?)([^a-z]|$)|(.*[^a-z])?(auth|access|api|refresh|bearer|hf|gh|github)[-_]?tokens?([^a-z]|$)",
-    re.I)
 # A change to one of these is never left out for its size.
 CODE = {".py", ".pyx", ".sh", ".yaml", ".yml", ".toml", ".cfg", ".ini"}
 
@@ -276,6 +271,15 @@ def _names(output):
     return [os.fsdecode(name) for name in output.split(b"\0") if name]
 
 
+def _ignored(top, names):
+    """The untracked names that git ignores. ls-files reads the names literally, 500 at a time."""
+    found = set()
+    for start in range(0, len(names), 500):
+        found |= set(_names(_git(top, "ls-files", "-z", "-o", "-i", "--exclude-standard", "--",
+                                 *(f":(literal){name}" for name in names[start:start + 500]))))
+    return found
+
+
 def changed_files(top, commit, index, exclude=()):
     """List (status, paths) from a commit to the working tree, including untracked files.
 
@@ -284,9 +288,16 @@ def changed_files(top, commit, index, exclude=()):
     """
     _git(top, "read-tree", commit, index=index)
     known = set(_names(_git(top, "ls-files", "-z", index=index)))
+    tracked = set(_names(_git(top, "ls-files", "-z")))
+    # A file that git tracked at the base and ignores now is private: show that it left, not what it holds.
+    private = _ignored(top, sorted(name for name in known - tracked if os.path.lexists(top / name)))
+    if private:
+        _git(top, "update-index", "--force-remove", "-z", "--stdin", index=index,
+             data=b"\0".join(map(os.fsencode, private)))
+        known -= private
     other = set(_names(_git(top, "ls-files", "-z", "-o", "--exclude-standard", *exclude, index=index)))
-    other |= set(_names(_git(top, "ls-files", "-z")))
-    new = sorted(name for name in other - known if os.path.lexists(top / name))
+    other |= tracked
+    new = sorted(name for name in other - known - private if os.path.lexists(top / name))
     nested = [name for name in new if name.endswith("/")]
     new = [name for name in new if not name.endswith("/")]
     if new:
@@ -297,13 +308,6 @@ def changed_files(top, commit, index, exclude=()):
     fields = iter(_names(_git(top, *DIFF, "--name-status", "-z", commit, "--", index=index)))
     changes = [(status[0], [next(fields) for _ in range(2 if status[0] in "RC" else 1)]) for status in fields]
     return changes + [("A", [name]) for name in nested]
-
-
-def looks_secret(path):
-    parts = path.split("/")
-    # Python source is reviewed unless "key" is a whole word in its name: keypoints.py is not a key.
-    return (any(SECRET_PART.match(part) for part in parts)
-            or "key" in parts[-1].lower() and not parts[-1].endswith(".py"))
 
 
 def _read_change(top, base, index, folders, status, paths, limit):
@@ -367,6 +371,14 @@ def git_packet(repo, ref, limit, runs_dir):
         read = [_read_change(top, base, index, folders, status, paths, limit) for status, paths in changes]
     log = _git(top, "log", "--max-count=50", "--format=%h %B", f"{base}..{head}").decode("utf-8", "replace")
     log = re.sub(r"(?im)^[a-z-]+-by: .*@.*\n?", "", log)  # names and addresses are not evidence
+    log = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[address removed]", log)
+    # File by file, so that nothing in one file can affect how another is shown.
+    hidden = [0] * len(read)
+    for i, (diff, text, reason) in enumerate(read):
+        shown = [content and hide_secrets(content.decode("utf-8", "surrogateescape")) for content in (diff, text)]
+        hidden[i] = max(content[1] if content else 0 for content in shown)
+        read[i] = (*(content[0].encode("utf-8", "surrogateescape") if content else original
+                     for content, original in zip(shown, (diff, text))), reason)
     if len(log) > 8000:
         log = log[:8000] + "\n[cut at 8000 characters]\n"
     used = len(log.encode("utf-8")) + sum(len(diff) for diff, _, _ in read)
@@ -386,6 +398,9 @@ def git_packet(repo, ref, limit, runs_dir):
         files.append({"path": paths[-1], "status": status, "omitted": reason})
         if len(paths) > 1:
             files[-1]["renamed_from"] = paths[0]
+    for file, count in zip(files, hidden):
+        if count:
+            file["secrets_removed"] = count
     # The diff already holds the whole of a new file, so existing files and code get the space first.
     kept = {}
     for i in sorted((i for i, item in enumerate(read) if item[1] is not None),
@@ -394,22 +409,27 @@ def git_packet(repo, ref, limit, runs_dir):
             used += len(read[i][1])
             kept[i] = read[i][1]
         elif changes[i][0] != "A":
-            files[i]["omitted"] = f"size, {len(read[i][1])} bytes: full text left out"
+            left_out = f"size, {len(read[i][1])} bytes: full text left out"
+            files[i]["omitted"] = "; ".join(filter(None, (files[i]["omitted"], left_out)))
     state = {"base_ref": ref, "base": base, "head": head, "dirty": dirty, "files": files,
              "not_listed": "files that git ignores, and this tool's own saved runs"}
     entries = [("changed files", json.dumps(state, ensure_ascii=False, indent=2)),
                (f"diff from {base[:12]} to the working tree",
                 b"".join(diff for diff, _, _ in read).decode("utf-8", "backslashreplace"))]
     if log:
-        entries.append(("commit messages since the base", log))
+        entries.append(("commit messages since the base", hide_secrets(log)[0]))
     entries += [(files[i]["path"], kept[i].decode("utf-8", "backslashreplace")) for i in sorted(kept)]
-    return state, [{"name": name, "source": "git", "content": hide_secrets(content)} for name, content in entries]
+    return state, [{"name": name, "source": "git", "content": content} for name, content in entries]
 
 
 def report_omissions(changes):
     for item in changes["files"]:
         if item["omitted"]:
             print(f"Not fully shown to reviewers: {item['path']} ({item['omitted']})")
+        count = item.get("secrets_removed")
+        if count:
+            print(f"Hidden from reviewers: {count} value{'s that look' if count > 1 else ' that looks'} like a secret "
+                  f"in {item['path']}")
 
 
 def read_packet(args):
@@ -445,6 +465,8 @@ def run(args):
               for provider in _selected_providers(args)}
     state, files = read_packet(args)
     prompt = build_prompt(args.command, files)
+    for provider in models:
+        check_prompt_size(provider, prompt)
     now = datetime.now(timezone.utc)
     run_dir = args.runs_dir.expanduser().resolve() / (now.strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex)
     run_dir.mkdir(mode=0o700, parents=True, exist_ok=False)

@@ -388,7 +388,7 @@ SCAN_ENCODER_RE = re.compile(
     r"|(?:vae|clip|t5|dino|dinov2|siglip)(?:_?(?:model|encoder|text|vision))?(?:_?\d+)?|encode(?:_\w+)?)$", re.IGNORECASE)
 SCAN_MAX_CAP = 256
 ML_IMPORT_RE = re.compile(r"^\s*(?:import|from)\s+(?:torch|tensorflow|jax|flax|keras|lightning|pytorch_lightning|transformers|accelerate|deepspeed)\b", re.M)
-TRAINING_TEXT_RE = re.compile(r"torch|tensorflow|jax|keras|backward|requires_grad|optim|dataset|loader|train")   # else skip the file
+TRAINING_TEXT_RE = re.compile(r"torch|tensorflow|jax|keras|backward|requires_grad|optim|dataset|samples|splits|shards|loader|train")   # else skip the file
 
 
 class _Trace:
@@ -475,13 +475,21 @@ class _Trace:
             if any(_tail(d.func if isinstance(d, ast.Call) else d) in MEMO_DECORATORS for d in node.decorator_list)}
 
     def _assigns_learning_rate(self) -> bool:
-        """True when the file sets param_group["lr"] to something other than a constant zero."""
+        """True when the file sets the "lr" of an optimizer's parameter group to something other than a constant zero."""
+        groups, values = {"group", "param_group", "pg"}, {}
         for node in ast.walk(self.tree):
-            if isinstance(node, ast.Assign) and _literal(node.value, lambda name: UNKNOWN) != 0:
-                for target in node.targets:
-                    if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant) and target.slice.value == "lr":
-                        return True
-        return False
+            if isinstance(node, (ast.For, ast.comprehension)) and "param_groups" in _identifier_names(node.iter):
+                groups |= {n.id for n in ast.walk(node.target) if isinstance(n, ast.Name)}
+            elif isinstance(node, ast.Assign):
+                for target in (t for t in node.targets if isinstance(t, ast.Name)):
+                    values.setdefault(target.id, []).append(_literal(node.value, lambda name: UNKNOWN))
+
+        def constant(name):
+            return values[name][0] if len(values.get(name, ())) == 1 else UNKNOWN
+        return any(isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant) and target.slice.value == "lr"
+                   and _identifier_names(target.value) & (groups | {"param_groups"})
+                   for node in ast.walk(self.tree) if isinstance(node, ast.Assign) and _literal(node.value, constant) != 0
+                   for target in node.targets)
 
     def _is_optimizer_step(self, call: ast.Call) -> bool:
         if _tail(call.func) != "step" or not isinstance(call.func, ast.Attribute):
@@ -647,12 +655,16 @@ class _Trace:
             result = value if index == 0 else _either(result, value)
         return result
 
-    @staticmethod
-    def _disables_gradients(node: ast.AST) -> bool:
+    def _disables_gradients(self, node: ast.AST) -> bool:
         call = node if isinstance(node, ast.Call) else None
         name = _tail(call.func if call else node)
-        flag = _literal(call.args[0], lambda n: UNKNOWN) if call and call.args else UNKNOWN
+        flag = self._grad_flag(call) if call else UNKNOWN
         return (name in GRAD_OFF_CALLS and flag is not False) or (name == "set_grad_enabled" and flag is False)
+
+    def _grad_flag(self, call: ast.Call):
+        """The value given to set_grad_enabled(flag) or set_grad_enabled(mode=flag)."""
+        node = call.args[0] if call.args else next((k.value for k in call.keywords), None)
+        return self.literal(node) if node is not None else UNKNOWN
 
     # -- names and literals ---------------------------------------------------
 
@@ -742,18 +754,19 @@ class _Trace:
             self.loop(stmt)
             return False
         if isinstance(stmt, (ast.With, ast.AsyncWith)):
-            saved = self.off
+            saved = self.off, self.state.off
             for item in stmt.items:
                 manager = item.context_expr
                 value = _Val() if _tail(getattr(manager, "func", manager)) == "set_grad_enabled" else self.value(manager)
                 if self._disables_gradients(manager) or value.chain == ("no_grad()",):
                     self.off = stmt.lineno
-                elif _tail(getattr(manager, "func", manager)) in ("enable_grad", "set_grad_enabled"):
-                    self.off = 0
+                elif _tail(getattr(manager, "func", manager)) == "enable_grad" or (
+                        isinstance(manager, ast.Call) and _tail(manager.func) == "set_grad_enabled" and self._grad_flag(manager) is True):
+                    self.off = self.state.off = 0
                 if item.optional_vars is not None:
                     self.assign(item.optional_vars, value)
             left = self.block(stmt.body)
-            self.off = saved
+            self.off, self.state.off = saved
             return left
         if isinstance(stmt, ast.Try) or type(stmt).__name__ == "TryStar":
             before = self.state.copy()
@@ -784,8 +797,7 @@ class _Trace:
             call = stmt.value
             value = self.value(call)
             if isinstance(call, ast.Call) and _tail(call.func) == "set_grad_enabled":
-                flag = self.literal(call.args[0] if call.args else next((k.value for k in call.keywords), None))
-                self.state.off = stmt.lineno if flag is False else 0
+                self.state.off = stmt.lineno if self._grad_flag(call) is False else 0
             elif isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr.endswith("_"):
                 name = _dotted(call.func.value)   # x.detach_(), x.mul_(0)
                 self.check_zeroed_input(stmt, [call.func.value], call, stmt.lineno)
@@ -1050,7 +1062,7 @@ class _Trace:
         self.check_zeroed_input(stmt, [stmt.target], stmt.value, line)
         old = self.value(stmt.target)
         zero = isinstance(stmt.op, ast.Mult) and self.is_zero(self.literal(stmt.value))
-        if zero and _tail(stmt.target) == "grad":
+        if zero and isinstance(stmt.target, ast.Attribute) and stmt.target.attr == "grad":
             self.clear(_dotted(stmt.target.value), line, self.value(stmt.target.value))
         elif isinstance(stmt.target, ast.Attribute) and stmt.target.attr == "requires_grad":
             if self.literal(stmt.value) is False and isinstance(stmt.op, ast.BitAnd):
@@ -1264,7 +1276,7 @@ class _Trace:
             else:
                 self.backward(everything.flow, line)
             return _Val()
-        if name == "zero_grad" or (name in ("zero_", "fill_", "mul_") and "grad" in _dotted(func.value).split(".")[1:]
+        if name == "zero_grad" or (name in ("zero_", "fill_", "mul_") and isinstance(func, ast.Attribute) and "grad" in _dotted(func.value).split(".")[1:]
                                    and (name == "zero_" or self.is_zero(literal_args[0] if literal_args else UNKNOWN))):
             self.clear(_dotted(func.value) if isinstance(func, ast.Attribute) else "", line, receiver)
             return _Val()
@@ -1579,8 +1591,9 @@ class _Trace:
 
     def slice_length(self, piece: ast.Slice):
         low, high = self.literal(piece.lower) if piece.lower else 0, self.literal(piece.upper) if piece.upper else None
+        step = self.literal(piece.step) if piece.step else 1
         if isinstance(low, int) and isinstance(high, int) and 0 <= low < high:
-            return high - low
+            return len(range(low, high, step if isinstance(step, int) and step > 0 else 1))
         return -low if isinstance(low, int) and low < 0 and high is None else UNKNOWN
 
     def count_of(self, node):
@@ -1707,8 +1720,8 @@ class _Trace:
         for sub in (s for part in nodes for s in ast.walk(part)):
             if isinstance(sub, ast.keyword) and sub.arg == "train" and isinstance(sub.value, ast.Constant):
                 sources.add("train" if sub.value.value else "test")
-            if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Slice):
-                return
+            if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Slice) and (sub.slice.lower or sub.slice.upper or sub.slice.step):
+                return                       # data[:] is all of it, not a part
             if isinstance(sub, ast.Call) and _words(_tail(sub.func)) & {"split", "subset", "select", "skip", "sample", "partition", "fold", "filter", "drop", "take"}:
                 return
             if isinstance(sub, (ast.Name, ast.Attribute)) and not _words(_tail(sub)) & {"args", "kwargs", "batch", "size", "transform", "transforms"}:
@@ -1854,8 +1867,8 @@ class _Trace:
                 missed = [m for m in missed if m not in self.ever_frozen and any(a.split(".")[0] == m.split(".")[0] for a in held)]
                 if missed and not self.uses_adapters:
                     self.note("optimizer_misses_model", line, f"the loss also depends on {_listed(missed)}, which no optimizer holds; confirm that is intended")
-        if self.budget <= 0 and self.imports_ml:
-            self.note("analysis_incomplete", 1, "is too large to follow completely; part of it was not checked")
+        if self.budget <= 0 and (self.spec or self.imports_ml):
+            (self.reason if self.spec else self.note)("analysis_incomplete", 1, "is too large to follow completely; part of it was not checked")
 
 
 def _listed(names: list[str]) -> str:
@@ -2658,7 +2671,7 @@ def _claude_homes(claude_home: Path | None) -> list[Path]:
     if claude_home is not None:
         return [claude_home.expanduser()]
     configured = os.environ.get("CLAUDE_CONFIG_DIR")
-    return [Path(configured).expanduser()] * bool(configured) + [Path.home() / ".claude"]
+    return ([Path(configured).expanduser()] if configured else []) + [Path.home() / ".claude"]
 
 
 def _claude_memory_files(project_root: Path, claude_home: Path) -> list[Path]:
@@ -2711,23 +2724,24 @@ def _is_utf8(raw: bytes) -> bool:
 # ---------------------------------------------------------------------------
 
 def _emit(reasons: list[str], ok_message: str, as_json: bool, notes: list[str] = ()) -> int:
-    """Reasons fail the run; notes need the owner's intent to judge, so they never do."""
+    """Reasons fail the run; notes need the owner's intent to judge, so they never do. An unfinished check is no pass."""
+    unfinished = any(note.startswith("analysis_incomplete") for note in notes)
     if as_json:
         payload = {
-            "passed": not reasons,
+            "passed": not reasons and not unfinished,
             "reason_codes": sorted({r.partition(":")[0] for r in reasons}),
             "reasons": reasons,
             "notes": list(notes),
         }
         print(json.dumps(payload, indent=2))
-        return 1 if reasons else 0
+        return 1 if reasons else 2 if unfinished else 0
     for note in notes:
         print(f"note: {note}")
     if reasons:
         print("\n".join(reasons), file=sys.stderr)
         return 1
-    print(ok_message)
-    return 0
+    print("INCOMPLETE: part of the code was not checked, so this is not a pass." if unfinished else ok_message)
+    return 2 if unfinished else 0
 
 
 def main(argv=None) -> int:

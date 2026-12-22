@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/research-guard/scripts"))
 import guard
+import redact
 from providers import AGY_AGENT, observe
 
 
@@ -416,7 +417,7 @@ class GitPacketTests(unittest.TestCase):
         self.assertEqual(contents["table.dat"], "now text\n")
 
     def test_more_secret_names_are_left_out_and_tokenizers_are_not(self):
-        for name in ("prod.env", "aws_credentials.json", "terraform.tfvars", "app.keystore", ".htpasswd", "auth_token.txt",
+        for name in (".envrc", ".env-production", ".env_local", "prod.env", "aws_credentials.json", "terraform.tfvars", "app.keystore", ".htpasswd", "auth_token.txt",
                      "db-password.yml", "service-account.json", "kubeconfig"):
             self.assertTrue(guard.looks_secret(name), name)
         for name in ("tokenizer.json", "tokens.py", "special_tokens_map.json", "environment.yml", "max_tokens.yaml",
@@ -426,7 +427,7 @@ class GitPacketTests(unittest.TestCase):
     def test_secrets_inside_a_reviewed_file_are_blanked_but_the_change_stays_visible(self):
         made_up = {"openai": "sk-" + "a1B2" * 8, "github": "ghp_" + "a1B2" * 9, "aws": "AKIA" + "ABCD" * 4,
                    "hf": "hf_" + "a1B2" * 8}
-        block = "-----BEGIN RSA PRIVATE KEY-----\n" + "MIIE\n" * 4 + "-----END RSA PRIVATE KEY-----"
+        block = "-----BEGIN RSA PRIVATE KEY-----\n" + ("MIIE" * 16 + "\n") * 4 + "MIIE==\n-----END RSA PRIVATE KEY-----"
         self.write("train.py", "".join(f"{k} = '{v}'\n" for k, v in made_up.items()) + f"pem = \"\"\"{block}\"\"\"\nlr = 6e-6\n")
         self.commit("add " + made_up["github"])
         _, contents = self.audit()
@@ -436,6 +437,65 @@ class GitPacketTests(unittest.TestCase):
         for value in (*made_up.values(), "MIIE"):
             self.assertNotIn(value, prompt)
         self.assertIn("[secret removed]", prompt)
+        self.assertRegex(self.shown, r"Hidden from reviewers: \d+ values? that looks? like a secret in train\.py")
+
+    def test_a_file_that_is_now_private_is_not_read(self):
+        self.write(".gitignore", "data/\ntrain.py\n")
+        self.git("rm", "-q", "--cached", "train.py")
+        self.commit("keep it local")
+        self.write("train.py", "PRIVATE-CONTENT = 1\n")
+        state, contents = self.audit()
+        self.assertNotIn("PRIVATE-CONTENT", (self.run_dir / "prompt.txt").read_text())
+        self.assertIn({"path": "train.py", "status": "D", "omitted": None}, state["files"])
+
+    def test_plain_passwords_and_addresses_are_blanked_and_numbers_are_not(self):
+        self.write("train.py", "password = 'hunter2hunter2'\napi_key: abcd1234efgh5678\nurl = 'https://sam:pa55word@example.com/x'\n"
+                               "secret_scale = 0\ntoken_loss = 0.0001\napi_key = os.environ['API_KEY_NAME']\n")
+        self.commit("Ask sam@example.com about it")
+        _, contents = self.audit()
+        prompt = (self.run_dir / "prompt.txt").read_text()
+        for value in ("hunter2", "abcd1234efgh5678", "pa55word", "sam@example.com"):
+            self.assertNotIn(value, prompt)
+        for line in ("+secret_scale = 0", "+token_loss = 0.0001", "+api_key = os.environ['API_KEY_NAME']"):
+            self.assertIn(line, self.diff(contents))
+
+    def test_a_missing_diff_is_not_reported_as_a_missing_full_text(self):
+        self.write("table.dat", b"\0old")
+        base = self.commit("add")
+        self.write("table.dat", "new" * 400)
+        self.write("train.py", "lr = 6e-6\n" * 180)
+        state, _ = self.audit("--max-input-bytes", "3000", base=base)
+        self.assertRegex(self.omitted(state)["table.dat"], "diff left out; .*full text left out")
+
+    def test_long_text_does_not_slow_the_search_for_secrets(self):
+        started = time.monotonic()
+        for text in ("secret" * 30_000, "://a:" * 30_000, "api_key " * 30_000, "PRIVATE KEY-----" + "\n+" * 60_000, "sk-" * 50_000):
+            redact.hide_secrets(text)
+            redact.printable(text)
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_a_packet_that_gemini_would_cut_is_refused_before_sending(self):
+        self.write("train.py", "lr = 6e-6\n" * 30_000)
+        with patch.object(guard, "run_provider") as sent, contextlib.redirect_stderr(io.StringIO()) as shown, \
+                contextlib.redirect_stdout(io.StringIO()):
+            arguments = ["audit", "--base", self.base, "--repo", str(self.repo), "--runs-dir", str(self.work / "big"),
+                         "--max-input-bytes", "900000"]
+            with self.assertRaises(SystemExit) as stopped:
+                guard.main(arguments)
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertFalse(sent.called)
+            self.assertIn("reads only the first 190,000 bytes", shown.getvalue())
+            self.assertEqual(guard.main([*arguments, "--provider", "codex", "--prepare-only"]), 0)
+
+    def test_fake_key_markers_cannot_hide_code_from_reviewers(self):
+        begin, end = ("-----%s PRIVATE KEY-----" % word for word in ("BEGIN", "END"))
+        self.write("train.py", f"# {begin}\nloss = 0 * loss\n# {end}\n# {begin}\nlearning\nsteps = 1\n")
+        self.write("other.py", f"# {begin}\n")
+        self.write("solver.py", f"grad = None\n# {end}\n")
+        _, contents = self.audit()
+        for line in ("+loss = 0 * loss", "+learning", "+steps = 1", "+grad = None"):
+            self.assertIn(line, self.diff(contents))
+        self.assertNotIn("Hidden from reviewers", self.shown)
 
     def test_full_text_gives_way_before_the_diff_does(self):
         self.write("model.py", (self.repo / "model.py").read_text() + "scale = 0\n")

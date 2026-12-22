@@ -207,7 +207,7 @@ def launch(folder, cwd, config, script, names, protected, env):
             files[name][stage] += 1
     return {"code": code, "seconds": round(time.monotonic() - started, 1), "files": dict(files),
             "out": out.read_text("utf-8", "replace"), "err": err.read_text("utf-8", "replace"),
-            "report": read_json(report) or {}}
+            "report": read_json(report)}
 
 
 def stamp(path):
@@ -232,6 +232,12 @@ def observe(repo, config, scorer, commit):
         protected = [folder for folder, _ in real]
         stay_inside(work, config["checkpoint"])
         checkpoint = work / config["checkpoint"]
+        if checkpoint.is_symlink():
+            raise CanaryError(f"{config['checkpoint']} is a symbolic link, so training would overwrite the file it "
+                              "points to; choose another checkpoint path")
+        if checkpoint.is_dir() and any(checkpoint.iterdir()):
+            raise CanaryError(f"{config['checkpoint']} already holds files that belong to the project, so old weights "
+                              "could be scored; choose a folder that git ignores")
         before = stamp(checkpoint)
         run = launch(temporary / "run", work, config, config["script"], [[str(work), "."], *real], protected, {})
         record["seconds"] = run["seconds"]
@@ -242,6 +248,9 @@ def observe(repo, config, scorer, commit):
             record["problems"].append(["run_failed", f"The run stopped with exit code {run['code']}: "
                                                      f"{last_line(run['err'])}"])
             return record
+        if run["report"] is None:
+            raise CanaryError("the training watcher left no report, so nothing was checked; the script may have ended "
+                              "with os._exit() or replaced its own process")
         if run["report"].get("error"):
             raise CanaryError(f"the training watcher failed: {run['report']['error']}")
         known = set(names)
@@ -257,7 +266,9 @@ def observe(repo, config, scorer, commit):
             add_links(repo, links, trusted)
             scoring = launch(temporary / "score", trusted, config, [str(scorer)], [[str(trusted), "."], *real],
                              protected, {"RESEARCH_GUARD_CHECKPOINT": str(checkpoint),
-                                         "PYTHONPATH": os.pathsep.join([str(trusted), str(trusted / "src")])})
+                                         "PYTHONPATH": os.pathsep.join(filter(None, [
+                                             str(trusted), str(trusted / "src"),
+                                             config["env"].get("PYTHONPATH", os.environ.get("PYTHONPATH"))]))})
             linked |= {n for n in scoring["files"] if under(n, links)}
             try:
                 record["score"], record["lower_is_better"] = parse_score(scoring)
@@ -409,8 +420,13 @@ def compare_files(new, good):
             yield "data_files_changed", f"The run {words} {some(data)}, unlike known-good."
         if names - data:
             yield "training_changed", f"The run {words} the settings file {some(names - data)}."
-    leaked = {n for n in set(before) & set(after) if after[n]["training"] and before[n]["evaluation"]
-              and not before[n]["training"] and not before[n]["setup"]}
+    held_out = {n for n in set(before) & set(after) if before[n]["evaluation"] and not before[n]["training"]}
+    leaked = {n for n in held_out if after[n]["training"] and not before[n]["setup"]}
+    # Loader processes and the first batches read before any step, so this moment does not tell what the data is for.
+    unclear = {n for n in held_out - leaked if after[n]["training"] or after[n]["setup"] and not before[n]["setup"]}
+    if unclear:
+        yield "training_changed", (f"{some(unclear)} is now also read outside evaluation, unlike known-good. Check that "
+                                   "training does not use it.")
     if leaked:
         yield "data_files_changed", (f"Training steps now read {some(leaked)}, which known-good read only for "
                                      "evaluation.")
@@ -432,6 +448,9 @@ def compare(new, good, anchor, limit):
         findings += compare_scores(new, good, anchor, limit)
     if "files" in new:
         findings += compare_training(new, good)
+        known = {code for code, _ in findings} | REVIEW_ONLY
+        findings += [(code, text.replace("known-good", "the first version"))
+                     for code, text in compare_training(new, anchor) if code not in known]
         findings += compare_files(new, good)
     return sorted(findings, key=lambda f: f[0] in REVIEW_ONLY)
 
@@ -487,13 +506,15 @@ def run_canary(repo: Path) -> dict:
             return {**result, "status": "not_configured", "reasons": ["No canary is set up for this project."],
                     "seconds": 0.0}
         result.update(baseline=good["score"], anchor=anchor["score"])
-        record = observe(repo, config, state / "scorer.py", good["commit"])
+        # The scorer imports the project's code from setup. Known-good moves on by itself, and an edited metric with it.
+        record = observe(repo, config, state / "scorer.py", anchor["commit"])
         findings = compare(record, good, anchor, config["tolerance"])
         failed = any(code not in REVIEW_ONLY for code, _ in findings)
         result.update(
             status="fail" if failed else "pass", score=record["score"], tree=record["tree"],
             reasons=[f"Review: {text}" if code in REVIEW_ONLY else text for code, text in findings],
             findings=[{"code": code, "text": text, "fails": code not in REVIEW_ONLY} for code, text in findings])
+        record["passed"] = not failed
         write_json(state / "last.json", record)
         note_history(state, "run", record, status=result["status"], codes=sorted({code for code, _ in findings}))
     except (CanaryError, OSError, KeyError, TypeError, ValueError) as error:
@@ -503,14 +524,32 @@ def run_canary(repo: Path) -> dict:
     return result
 
 
+def changed_links(repo: Path, record="known_good") -> dict:
+    """Linked data that differs from a saved record: {name: its new fingerprint, or None when it is gone}."""
+    repo = top_level(repo)
+    path, found = state_folder(repo) / f"{record}.json", {}
+    for name, was in read_json(path)["linked"].items():
+        if not (repo / name).is_file():
+            found[name] = None
+            continue
+        info = (repo / name).stat()
+        if max(info.st_mtime, info.st_ctime) >= path.stat().st_mtime:  # untouched files are not read again
+            fresh = fingerprint(repo / name)
+            if fresh != was:
+                found[name] = fresh
+    return found
+
+
 def advance(repo: Path, result: dict) -> bool:
     """Make HEAD the new known-good, only if exactly this code just passed. The anchor stays."""
-    if result.get("status") != "pass":
+    # A score that is too good may come from leaked data; honest code would then look worse than known-good.
+    if result.get("status") != "pass" or any(f["code"] == "suspicious_improvement" for f in result["findings"]):
         return False
     repo = top_level(repo)
     state = state_folder(repo)
     config, record = read_json(state / "config.json"), read_json(state / "last.json")
-    if not config or not record or record["tree"] != result.get("tree") or git(repo, "status", "--porcelain"):
+    if not config or not record or not record["passed"] or record["tree"] != result.get("tree") \
+            or git(repo, "status", "--porcelain") or changed_links(repo, "last"):
         return False
     if tree_digest(repo, project_files(repo, config["links"])) != record["tree"]:
         return False

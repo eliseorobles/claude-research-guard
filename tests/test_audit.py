@@ -1,6 +1,8 @@
 """Unit and archive regression tests for the ML training, policy, and evaluation auditor."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -886,6 +888,52 @@ for real in loader:
         found = self.scan("class Walk:\n    def run(self):\n        optimizer = self.pick()\n        self.backward(optimizer)\n"
                           "        self.zero_grad()\n    def backward(self, item):\n        return item\n")
         self.assertEqual(found, {"reasons": [], "notes": []})
+
+    def test_the_memory_scan_works_without_a_configured_folder(self):
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/elsewhere"}):
+            self.assertEqual(audit._claude_homes(None), [Path("/elsewhere"), Path.home() / ".claude"])
+            del os.environ["CLAUDE_CONFIG_DIR"]
+            self.assertEqual(audit._claude_homes(None), [Path.home() / ".claude"])
+
+    def test_plain_names_do_not_break_the_gradient_checks(self):
+        self.assertEqual(self.scan("import torch\ngrad *= 0.0\nzero_(x)\nfill_(x, 0)\n"), {"reasons": [], "notes": []})
+
+    def test_gradients_switched_off_through_a_variable_or_a_keyword(self):
+        for flag, expected in (("mode=False", {"detached_module_in_step"}), ("on", {"detached_module_in_step"}),
+                               ("phase == 'train'", set()), ("True", set())):
+            with self.subTest(flag):
+                source = script(cond=f"on = False\nwith torch.set_grad_enabled({flag}):\n    cond = model.conditioning(batch['c'])")
+                self.assertEqual(codes(self.scan(source)["reasons"]), expected)
+        whole = "import torch\ntorch.set_grad_enabled(False)\nwith torch.enable_grad():\n" + textwrap.indent(script(), "    ")
+        self.assertEqual(self.scan(whole)["reasons"], [])
+
+    def test_only_a_real_schedule_excuses_a_zero_learning_rate(self):
+        for setup, expected in (
+            ("metrics = {}\nmetrics['lr'] = 0.1", {"zero_learning_rate"}),
+            ("metrics = {}\nmetrics['lr'] = opt.param_groups[0]['lr']", {"zero_learning_rate"}),
+            ("rate = 0.0\nfor g in opt.param_groups:\n    g['lr'] = rate", {"zero_learning_rate"}),
+            ("for g in opt.param_groups:\n    g['lr'] = schedule(1)", set()),
+            ("opt.param_groups[0]['lr'] = 0.1", set()),
+            ("def adjust(optimizer, rate):\n    for g in optimizer.param_groups:\n        g['lr'] = rate", set()),
+        ):
+            with self.subTest(setup):
+                self.assertEqual(codes(self.scan(script(after=setup, lr="0.0"))["reasons"]), expected)
+
+    def test_data_cut_with_a_stride_or_an_old_name_and_a_full_copy_used_for_validation(self):
+        self.assertEqual(codes(self.scan("samples = samples[:32]\n")["reasons"]), {"hardcoded_data_cap"})
+        self.assertEqual(codes(self.scan("import torch\ntrain_data = train_data[:10000:100]\n")["reasons"]), {"hardcoded_data_cap"})
+        self.assertEqual(codes(self.scan("import torch\nval_data = train_data[:]\n")["reasons"]), {"validation_uses_training_data"})
+        self.assertEqual(self.scan("import torch\nval_data = train_data[900:]\n")["reasons"], [])
+
+    def test_an_unfinished_analysis_is_not_a_pass(self):
+        lines = "import torch\n" + "x = 1\n" * (audit.STATEMENT_BUDGET + 1)
+        self.assertEqual(codes(audit.audit_training({"train.py": lines}, contract())), {"analysis_incomplete"})
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "train.py").write_text(lines)
+            with contextlib.redirect_stdout(io.StringIO()) as shown:
+                self.assertEqual(audit.main(["scan", folder]), 2)
+        self.assertIn("INCOMPLETE", shown.getvalue())
+        self.assertNotIn("passed", shown.getvalue())
 
     def test_a_file_too_large_to_follow_says_so(self):
         lines = "x = 1\n" * (audit.STATEMENT_BUDGET + 1)

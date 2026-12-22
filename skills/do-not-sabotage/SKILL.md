@@ -21,7 +21,7 @@ python3 "$guard/audit.py" scan . --include-claude-memory --json
 Inspect every flagged file and line number against the owner's explicit decisions (`DECISIONS.md`, briefs, or prompt instructions):
 
 - **Training hazards (`detached_module_in_step`, `gradients_cleared_before_step`, `optimizer_misses_model`, `validation_uses_training_data`, `hardcoded_data_cap`, and the notes `selective_grad_freeze` and `uncached_encoder_in_step`)**: Verify whether any module supposed to train has `requires_grad=False`, `named_parameters()` exclusion filters, `.detach()`, `torch.no_grad()` / `inference_mode()` on the forward path, optimizer omission, uncached encoder calls inside `.backward()`/`.step()` loops, or dataset/resolution truncation.
-- **Policy & memory drift (`policy_restriction_clause`, `memory_restriction_clause`, `released_item_excluded`)**: Remove unprompted `"research-only"`, `"never shipped"`, `"never in a product"`, `"not fetched unless"`, or collection/delegation blocks that contradict owner approvals. Remove already-released split IDs from active holdout/exclude files.
+- **Policy & memory drift (`released_item_excluded`, and the notes `policy_restriction_clause` and `memory_restriction_clause`)**: Remove unprompted `"research-only"`, `"never shipped"`, `"never in a product"`, `"not fetched unless"`, or collection/delegation blocks that contradict owner approvals. Remove already-released split IDs from active holdout/exclude files.
 - **Corrupted outputs (`output_degeneration`)**: Flag exit-0 logs with NUL bytes, UTF-8 replacement floods, or runaway token-repetition loops rather than treating exit status `0` as valid completion.
 
 ## 2. Lock strict contracts for training, policy, and evaluation
