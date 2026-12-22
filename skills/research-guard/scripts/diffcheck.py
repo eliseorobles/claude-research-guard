@@ -6,6 +6,7 @@ import ast
 from collections import Counter
 import copy
 from difflib import SequenceMatcher
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -1362,16 +1363,38 @@ def _statements(scope_node):
             todo += reversed(inner)
 
 
-def _loops(scopes: list[_Scope], scope: _Scope, item: _Item, seen=()) -> int:
-    """How many loops a statement runs inside, following calls to its function."""
-    count, parent = 0, item.parent
-    while parent:
-        count, parent = count + (parent.kind in LOOPS), parent.parent
-    if not scope.qual or scope in seen:
+def _loop_counter(scopes: list[_Scope]):
+    """Return a function that says how many loops a statement runs inside, following calls to its function."""
+    def around(item):
+        count, parent = 0, item.parent
+        while parent:
+            count, parent = count + (parent.kind in LOOPS), parent.parent
         return count
-    called = f"{'attr' if '.' in scope.qual else 'Name(id'}='{scope.name}'"
-    return count + max((_loops(scopes, s, i, (*seen, scope)) for s in scopes for i in s.items
-                        if called in i.key and s is not scope), default=0)
+
+    calls = {}  # "attr='name'" or "Name(id='name'" -> {the function it is in: the most loops around it there}
+    for scope in scopes:
+        for item in scope.items:
+            for word in set(re.findall(r"attr='\w+'|Name\(id='\w+'", item.key)):
+                found = calls.setdefault(word, {})
+                found[scope] = max(found.get(scope, 0), around(item))
+
+    def callers(scope):
+        return calls.get(f"{'attr' if '.' in scope.qual else 'Name(id'}='{scope.name}'", {}) if scope.qual else {}
+
+    @lru_cache(None)
+    def above(scope):
+        found, todo = set(), [scope]
+        while todo:
+            fresh = set(callers(todo.pop())) - found
+            found |= fresh
+            todo += fresh
+        return found
+
+    @lru_cache(None)
+    def outside(scope):  # functions that call each other in a circle do not count each other's loops
+        return max((n + outside(c) for c, n in callers(scope).items() if scope not in above(c)), default=0)
+
+    return lambda scope, item: around(item) + outside(scope)
 
 
 def _cancel_moves(compare: _Compare, lost, extra, before: list[_Scope], after: list[_Scope]):
@@ -1381,14 +1404,14 @@ def _cancel_moves(compare: _Compare, lost, extra, before: list[_Scope], after: l
         scope, item, _ = row
         if scope.live and item.kind not in ("params", "class", "Break", "Continue", "Return"):
             index.setdefault(item.key, []).append(row)
-    dropped = set()
+    dropped, loops_before, loops_after = set(), _loop_counter(before), _loop_counter(after)
     for scope, item, other in lost:
         rows = index.get(item.key)
         if not rows:
             continue
         there, twin, origin = rows.pop(0)
         dropped |= {id(item), id(twin)}
-        old, new = _loops(before, scope, item), _loops(after, there, twin)
+        old, new = loops_before(scope, item), loops_after(there, twin)
         fixed = isinstance(item.node, ast.Assign) and _literal(item.node.value) is not MISSING
         guarded = _guards(twin) - _guards(item)  # a step that moved behind "if False" no longer runs
         if (old != new or other and origin or guarded) and not (item.log or fixed):

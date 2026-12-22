@@ -371,6 +371,9 @@ HOUSEKEEPING = SAME_MODULE_METHODS | {
     "extend", "items", "keys", "values", "get", "configure_optimizers", "init_weights", "reset_parameters", "tokenize"}
 STATE_WORDS = {"init", "reset", "get", "set", "make", "build", "create", "prepare"}      # model.init_hidden() is not a forward pass
 METHOD_WORDS = STATE_WORDS | {"compute", "forward", "encode", "decode", "embed", "predict", "sample", "step", "loss", "losses"}
+UNTRAINED_STEPS = {"crop", "augment", "augmentation", "augmentations", "transform", "transforms", "resize", "jitter", "blur",
+                   "flip"}                # image steps such as self.global_crop(x) have no weights
+FINISHED_MODEL_METHODS = {"run", "generate"}      # pipeline.run() gives a finished result, not a training signal
 PURE_NAMESPACES = {"torch", "F", "nn", "np", "numpy", "math"}
 COLLECTORS = {"list", "tuple", "set", "iter", "chain", "from_iterable", "filter", "sorted", "reversed", "dict", "items",
               "values", "enumerate", "zip", "copy", "OrderedDict", "tqdm"}
@@ -497,7 +500,10 @@ class _Trace:
         words = _identifier_words(call.func.value)
         if words & {"scheduler", "sched", "schedule", "warmup", "env", "envs", "profiler", "prof", "simulator"}:
             return False
-        owner = _dotted(call.func.value)
+        owner = call.func.value
+        while isinstance(owner, ast.Call) and isinstance(owner.func, ast.Attribute):     # opt1_rref.rpc_sync().step()
+            owner = owner.func.value
+        owner = _dotted(owner)
         return bool(words & {"opt", "optim", "optimizer", "optimizers", "scaler", "engine", "trainer", "accelerator"}
                     or re.search(r"opt(?:im|imizer)?(?:[A-Z_\d]|$)", owner)
                     or (owner and owner in self.optimizer_names))
@@ -708,7 +714,7 @@ class _Trace:
 
     def is_module(self, chain: tuple[str, ...]) -> bool:
         """Scan only: does this call path look like a neural-network module?"""
-        if any(_words(part) & NOT_TRAINED_WORDS for part in chain):
+        if any(_words(part) & NOT_TRAINED_WORDS for part in chain) or _words(chain[-1]) & UNTRAINED_STEPS:
             return False
         if any(".".join(chain[:end]) in self.module_names for end in range(1, len(chain) + 1)):
             return chain[0] not in ("self", "cls") or len(chain) > 1
@@ -1224,6 +1230,9 @@ class _Trace:
         target = self.value(func) if not isinstance(func, ast.Attribute) else receiver
         name = _tail(func)
         chain = (*receiver.chain, name) if isinstance(func, ast.Attribute) else target.chain
+        known = self.state.env.get(".".join(chain)) if self.spec is None else None
+        if known and known.chain and ".".join(known.chain) in self.module_names:
+            chain = known.chain              # self.model = net: self.model(x) runs the module that the optimizer knows as net
         name = chain[-1] if chain else name
         naming, was_eval = self.naming, self.eval
         self.naming = ()
@@ -1309,6 +1318,9 @@ class _Trace:
             source = {k.arg: ast.dump(k.value) for k in node.keywords}
             if "train_dataset" in source and source["train_dataset"] == source.get("eval_dataset"):
                 self.reason("validation_uses_training_data", line, "evaluates on the training dataset")
+        if (self.off or self.state.off) and name.endswith("_") and not name.endswith("__") and receiver.chain \
+                and name not in ("detach_", "zero_", "fill_") and not any(self.is_zero(lit) for lit in literal_args):
+            return receiver                  # weight.copy_(x) without gradients updates a weight and cuts nothing
         inlined = self.enter_local(func, receiver, target, chain, args, kwargs, naming)
         result = self.outputs(node, name, chain, receiver, args, kwargs, everything, literal_args, line, inlined)
         if (self.off or self.state.off) and result.flow:
@@ -1787,6 +1799,8 @@ class _Trace:
 
     def is_trained(self, module: str) -> bool:
         """In a scan, blame a cut module only if an optimizer holds it or no optimizer could be read."""
+        if module.rpartition(".")[2] in FINISHED_MODEL_METHODS:
+            return False
         held = [name for _, params, _ in self.optimizers for name in params if name != "?"]
         unread = not self.optimizers or any("?" in params for _, params, _ in self.optimizers)
         return any(module == name or module.startswith(name + ".") for name in held) or (unread and not held)

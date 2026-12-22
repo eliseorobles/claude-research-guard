@@ -124,8 +124,11 @@ def kind(path):
     return "data" if pure.suffix in DATA or DATA_FOLDERS & set(pure.parts[:-1]) else None
 
 
-def snapshot(root):
-    """Write the working tree as a git tree, through a private copy of the index."""
+def snapshot(root, unread=None):
+    """Write the working tree as a git tree, through a private copy of the index.
+
+    unread collects the files that a reader would expect in it but that were left out, with their size and time.
+    """
     from redact import looks_secret
 
     def wanted(path, tracked):
@@ -133,9 +136,14 @@ def snapshot(root):
             info = os.lstat(root / path)
         except OSError:
             return tracked  # deleted
-        return (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)) and (
-            info.st_size <= MAX_TRACKED if tracked else
-            info.st_size <= MAX_FILE and kind(path) in ("rule", "code") and not looks_secret(path))
+        if not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
+            return False
+        private = not tracked and looks_secret(path)
+        if unread is not None and kind(path) and (
+                private and path.endswith((".py", ".ipynb")) or tracked and info.st_size > MAX_TRACKED):
+            unread[path] = [info.st_size, info.st_mtime_ns]
+        return info.st_size <= MAX_TRACKED if tracked else (
+            info.st_size <= MAX_FILE and kind(path) in ("rule", "code") and not private)
 
     with tempfile.TemporaryDirectory(prefix="research-guard-") as temporary:
         index = Path(temporary, "index")
@@ -365,7 +373,8 @@ def prompt_submit(data):
             session["error"] = "the snapshot at the start of the turn did not finish"
             save(path, session)
             try:
-                session.update(base=snapshot(root), error=None)
+                unread = {}
+                session.update(base=snapshot(root, unread), unread=unread, error=None)
             except Exception as error:
                 session["error"] = f"the snapshot at the start of the turn failed: {error}"
             except TimeUp:
@@ -405,7 +414,8 @@ def stop(data):
     path = session_path(folder, data)
     session, report, files, result, named = load(path), Report(), [], {}, None
     reply = data.get("last_assistant_message") or ""
-    end = report.attempt("The code checks", lambda: snapshot(root)) if is_git else None
+    unread = {}
+    end = report.attempt("The code checks", lambda: snapshot(root, unread)) if is_git else None
     # A name set during this turn was not known when the turn began.
     if config.get("name") and config.get("set_at", 0) <= session.get("started", time.time()):
         named = report.attempt("The name check", lambda: check_name(data, config["name"], session, root, end, report))
@@ -418,6 +428,12 @@ def stop(data):
         elif changed_files(root, base, end):
             report.notes.append("There was no snapshot from the start of this turn, so this compares with the last "
                                 "commit.")
+    known = session.get("unread") or {}
+    skipped = sorted(p for p in unread if unread[p] != known.get(p)) if end and session.get("base") else []
+    if skipped:
+        report.not_run.append("New or changed but not checked, because the name looks like a secret or the file is too "
+                              f"large: {', '.join(skipped[:3])}"
+                              + (f" and {len(skipped) - 3} more" if len(skipped) > 3 else "") + ".")
     if base:
         files = report.attempt("The code checks", lambda: changed_files(root, base, end)) or []
     canary_set_up = report.attempt("The short training run", lambda: canary_is_set_up(root)) if end else False
@@ -454,7 +470,7 @@ def stop(data):
     session.update(warnings=list(dict.fromkeys((session.get("warnings") or []) + fresh))[:8],
                    name_missing=named is False, open=running or (is_git and not end))
     if end:
-        session.update(base=end, error=None)
+        session.update(base=end, unread=unread, error=None)
     save(path, session)
     return {"systemMessage": "\n".join(write_message(report, files, MAX_LINES))} if message else None
 

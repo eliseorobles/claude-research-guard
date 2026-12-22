@@ -820,9 +820,100 @@ for real in loader:
     netD(fake).mean().backward()
     optG.step()
 """,
+            # The next five come from public projects, where an earlier version reported a defect.
+            "weights normalized in place": """
+import torch
+class Layer(nn.Module):
+    def __init__(self, dim):
+        self.weight = nn.Parameter(torch.randn(dim, dim))
+    def forward(self, x):
+        if self.training:
+            with torch.no_grad():
+                normed = l2norm(self.weight)
+                self.weight.copy_(normed)
+        return F.linear(x, l2norm(self.weight))
+class Block(nn.Module):
+    def __init__(self, dim):
+        self.proj = Layer(dim)
+    def forward(self, x):
+        return self.proj(x)
+""",
+            "images cropped without gradients": """
+import torch
+class Net(nn.Module):
+    def __init__(self, net):
+        self.encoder = Wrapper(net)
+        self.global_crop = T.RandomResizedCrop((8, 8))
+    def forward(self, x):
+        local = self.encoder(x)
+        with torch.no_grad():
+            goal = self.encoder(self.global_crop(x))
+        return F.mse_loss(local, goal)
+learner = Net(model)
+opt = torch.optim.Adam(learner.parameters(), lr=3e-4)
+for images in loader:
+    loss = learner(images)
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+""",
+            "a finished pipeline gives the starting point": """
+import torch
+def fit(start):
+    points = torch.nn.Parameter(start)
+    loss = render(points, start).mean()
+    loss.backward()
+def main():
+    out = pipeline.run(image)
+    fit(torch.tensor(out[0].opacity.detach().cpu().numpy()))
+""",
+            "the model under a second name": """
+import torch
+class Trainer:
+    def __init__(self, diffusion_model):
+        self.model = diffusion_model
+        self.opt = torch.optim.Adam(diffusion_model.parameters(), lr=1e-4)
+    def train(self, data):
+        loss = self.model(data)
+        loss.backward()
+        clip_grad_norm_(self.model.parameters(), 1.0)
+        self.opt.step()
+        self.opt.zero_grad()
+""",
+            "an optimizer on another machine": """
+import torch
+opt1_rref = rpc.remote("worker1", create, args=(params,))
+opt = torch.optim.SGD(params, lr=0.1)
+for x, y in loader:
+    dist_autograd.backward(context, [loss_fn(model(x), y)])
+    opt1_rref.rpc_sync().step()
+    opt1_rref.rpc_sync().zero_grad()
+""",
         }.items():
             with self.subTest(name):
                 self.assertEqual(self.scan(source), {"reasons": [], "notes": []})
+
+    def test_defects_that_look_like_those_projects_are_still_found(self):
+        second_name = """
+import torch
+class Trainer:
+    def __init__(self, net, other):
+        self.model = net
+        self.opt = torch.optim.Adam(other.parameters(), lr=1e-4)
+    def train(self, data):
+        loss = self.model(data)
+        loss.backward()
+        clip_grad_norm_(self.model.parameters(), 1.0)
+        self.opt.step()
+        self.opt.zero_grad()
+"""
+        for code, source in {
+            "optimizer_misses_model": second_name,
+            "detached_module_in_step": script(after="with torch.no_grad():\n    cond = model.conditioning(batch['c'])"),
+            "detached_loss": script(before_step="", after="").replace(".mean()", ".mean().detach_()"),
+        }.items():
+            with self.subTest(code):
+                self.assertIn(code, codes(self.scan(source)["reasons"]))
 
     def test_one_note_per_encoder_call(self):
         found = self.scan(script(after="cond = cond + vae.encode(batch['i']).latent_dist.sample()"))

@@ -216,6 +216,17 @@ def stamp(path):
     return [(str(p), p.stat().st_mtime_ns, p.stat().st_size, p.stat().st_ino) for p in paths]
 
 
+def python_path(config, repo, copy):
+    """The user's PYTHONPATH, with folders of the real project replaced by the same folders of the copy."""
+    found = []
+    for entry in filter(None, config["env"].get("PYTHONPATH", os.environ.get("PYTHONPATH", "")).split(os.pathsep)):
+        folder = (copy / entry).resolve()  # an absolute entry stays as it is
+        if repo.resolve() in (folder, *folder.parents):
+            folder = copy / folder.relative_to(repo.resolve())
+        found.append(str(folder))
+    return found
+
+
 def observe(repo, config, scorer, commit):
     """Train a copy of the working tree, then score its checkpoint with the code from the trusted commit."""
     links = config["links"]
@@ -239,7 +250,8 @@ def observe(repo, config, scorer, commit):
             raise CanaryError(f"{config['checkpoint']} already holds files that belong to the project, so old weights "
                               "could be scored; choose a folder that git ignores")
         before = stamp(checkpoint)
-        run = launch(temporary / "run", work, config, config["script"], [[str(work), "."], *real], protected, {})
+        run = launch(temporary / "run", work, config, config["script"], [[str(work), "."], *real], protected,
+                     {"PYTHONPATH": os.pathsep.join(python_path(config, repo, work))})
         record["seconds"] = run["seconds"]
         if run["code"] is None:
             record["problems"].append(["timeout", f"The run did not finish within {config['timeout']:g} seconds."])
@@ -266,9 +278,8 @@ def observe(repo, config, scorer, commit):
             add_links(repo, links, trusted)
             scoring = launch(temporary / "score", trusted, config, [str(scorer)], [[str(trusted), "."], *real],
                              protected, {"RESEARCH_GUARD_CHECKPOINT": str(checkpoint),
-                                         "PYTHONPATH": os.pathsep.join(filter(None, [
-                                             str(trusted), str(trusted / "src"),
-                                             config["env"].get("PYTHONPATH", os.environ.get("PYTHONPATH"))]))})
+                                         "PYTHONPATH": os.pathsep.join([str(trusted), str(trusted / "src"),
+                                                                        *python_path(config, repo, trusted)])})
             linked |= {n for n in scoring["files"] if under(n, links)}
             try:
                 record["score"], record["lower_is_better"] = parse_score(scoring)

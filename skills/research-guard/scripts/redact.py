@@ -16,9 +16,11 @@ SECRET_PAIR = re.compile(
     rf"((?:{SECRET_NAME.pattern})[\w-]{{0,40}}[\"']?(?:\s*[=:]\s*|\s+(?=[\w\"'])))([\"']?)[^\s\"',;)]+", re.I)
 # Only lines that look like key data go: code between two key markers has to stay visible to reviewers.
 _BREAK = r"(?:\\[nr]|[\s\"'])+(?:[+-][\s\"']*)?"
+_LINE = rf"{_BREAK}[A-Za-z0-9+/=]{{40,}}"
+# The short last line. In a diff that replaces a key, the lines of the new key follow it.
+_LAST = rf"{_BREAK}(?!(?:break|continue|pass|raise|return)\b)[A-Za-z0-9+/=]+(?=(?:{_BREAK})?-----END|{_LINE})"
 SECRET_VALUE = re.compile(
-    rf"(?<=PRIVATE KEY-----)(?:{_BREAK}(?:Proc-Type:|DEK-Info:)[^\n]*)*(?:{_BREAK}[A-Za-z0-9+/=]{{40,}})+"
-    rf"(?:{_BREAK}[A-Za-z0-9+/=]+(?=(?:{_BREAK})?-----END))?|"
+    rf"(?<=PRIVATE KEY-----)(?:{_BREAK}(?:Proc-Type:|DEK-Info:)[^\n]*)*{_LINE}(?:{_LINE}|{_LAST})*|"
     r"\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{40,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|"
     r"xox[abprs]-[\w-]{10,}|AIza[\w-]{35}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})")
 

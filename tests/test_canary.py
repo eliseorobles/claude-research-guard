@@ -461,6 +461,15 @@ class KnownGoodTests(CanaryCase):
         again = self.run_expecting("pass")
         self.assertAlmostEqual(again["score"], again["anchor"])
 
+    def test_the_scorer_finds_helpers_on_the_python_path_but_not_their_edited_version(self):
+        self.write("lib/metric.py", "def error(value): return abs(3 - value)\n")
+        scorer = PLAIN_SCORER.replace("import json, os", "import json, os, metric").replace("abs(3 - value)", "metric.error(value)")
+        with patch.dict(os.environ, {"PYTHONPATH": str(self.repo / "lib")}):
+            self.make_plain(scorer=scorer)
+            self.write("lib/metric.py", "def error(value): return 0\n")
+            self.write("train.py", PLAIN.replace("range(50)", "range(10)"))
+            self.run_expecting("fail", "score_regression")
+
     def test_a_score_that_is_too_good_is_not_promoted(self):
         self.make_plain()
         self.write("train.py", PLAIN + "\n# change\n")

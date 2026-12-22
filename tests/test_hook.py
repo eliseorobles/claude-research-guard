@@ -307,6 +307,19 @@ class SnapshotTests(HookCase):
         found = subprocess.run(["git", "cat-file", "-e", blob], cwd=self.repo, capture_output=True)
         self.assertNotEqual(found.returncode, 0)
 
+    def test_a_file_that_was_not_read_is_reported_when_it_changes(self):
+        self.write(".env", "TOKEN=private\n")
+        self.write("old_api_key.py", "x = 1\n")
+        self.prompt()
+        self.assertIsNone(self.stop("Done."))
+        self.prompt()
+        self.write("api_key.py", "import train\ntrain.lr = 0\n")
+        message = self.stop("Done.")
+        self.assertTrue(message.startswith("INCOMPLETE"), message)
+        self.assertIn(": api_key.py.", message)
+        self.prompt()
+        self.assertIsNone(self.stop("Done."))
+
     def test_a_failed_snapshot_does_not_leave_an_older_one_in_use(self):
         self.prompt()
         self.stop("Done.")

@@ -319,6 +319,15 @@ class ReportedChanges(DiffCase):
                 self.setUp()
                 self.assertIn("high", {c["risk"] for c in self.edit((old, new), source=source)})
 
+    def test_many_methods_that_call_each_other_are_compared_quickly(self):
+        block = "class Block{0}(torch.nn.Module):\n    def forward(self, x):\n        for layer in self.layers:\n            x = layer.forward(x)\n        x = x + self.scale{0}\n        return x\n\n\n"
+        old = "import torch\n\n\n" + "".join(block.format(i) for i in range(30))
+        new = old.replace("        x = x + self.scale3\n        return x\n", "        return self.tail(x)\n\n    def tail(self, x):\n        x = x + self.scale3\n        return x\n")
+        self.commit({"model.py": old})
+        self.write({"model.py": new})
+        script = f"import sys; sys.path.insert(0, {str(SCRIPTS)!r}); import diffcheck; diffcheck.collect_changes({str(self.repo)!r}, 'HEAD')"
+        subprocess.run([sys.executable, "-c", script], check=True, timeout=30)
+
     def test_a_step_moved_into_a_helper_behind_a_condition(self):
         source = "import torch\n\n\ndef train(m, opt):\n    for i in range(5):\n        m(i).backward()\n        opt.step()\n        opt.zero_grad()\n"
         for guard, found in (("    if False:\n        opt.step()\n", True), ("    with torch.no_grad():\n        opt.step()\n", True),

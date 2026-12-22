@@ -318,6 +318,8 @@ def _read_change(top, base, index, folders, status, paths, limit):
     if paths[-1].endswith("/"):
         return b"", None, "nested git repository"
     text, reason, size = None, None, 0
+    if status == "D" and (path.is_file() or path.is_symlink()):
+        reason = "still on disk, but git ignores it now: current text not shown"
     if status != "D":
         if path.is_symlink() or top not in path.resolve().parents:
             reason = "symbolic link: target not read"

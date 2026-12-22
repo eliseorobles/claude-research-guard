@@ -446,7 +446,19 @@ class GitPacketTests(unittest.TestCase):
         self.write("train.py", "PRIVATE-CONTENT = 1\n")
         state, contents = self.audit()
         self.assertNotIn("PRIVATE-CONTENT", (self.run_dir / "prompt.txt").read_text())
-        self.assertIn({"path": "train.py", "status": "D", "omitted": None}, state["files"])
+        self.assertRegex(self.omitted(state)["train.py"], "git ignores it now")
+
+    def test_both_halves_of_a_replaced_key_are_blanked(self):
+        def key(letters):
+            return f"pem = \"\"\"-----BEGIN PRIVATE KEY-----\n{(letters * 16 + chr(10)) * 3}{letters}==\n-----END PRIVATE KEY-----\"\"\"\n"
+        self.write("train.py", key("OLDk"))
+        base = self.commit("add")
+        self.write("train.py", key("NEWk") + "lr = 6e-6\n")
+        _, contents = self.audit(base=base)
+        prompt = (self.run_dir / "prompt.txt").read_text()
+        self.assertNotIn("OLDk", prompt)
+        self.assertNotIn("NEWk", prompt)
+        self.assertIn("+lr = 6e-6", self.diff(contents))
 
     def test_plain_passwords_and_addresses_are_blanked_and_numbers_are_not(self):
         self.write("train.py", "password = 'hunter2hunter2'\napi_key: abcd1234efgh5678\nurl = 'https://sam:pa55word@example.com/x'\n"
@@ -493,6 +505,7 @@ class GitPacketTests(unittest.TestCase):
         self.write("other.py", f"# {begin}\n")
         self.write("solver.py", f"grad = None\n# {end}\n")
         _, contents = self.audit()
+        self.assertEqual(redact.hide_secrets(f"+# {begin}\n+{'a' * 64}\n+    break\n+{'a' * 64}\n")[0].count("break"), 1)
         for line in ("+loss = 0 * loss", "+learning", "+steps = 1", "+grad = None"):
             self.assertIn(line, self.diff(contents))
         self.assertNotIn("Hidden from reviewers", self.shown)
