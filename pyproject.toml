@@ -31,7 +31,10 @@ Issues = "https://github.com/eliseorobles/claude-research-guard/issues"
 
 [tool.setuptools]
 package-dir = {"" = "skills/research-guard/scripts"}
-py-modules = ["audit", "canary", "canary_runner", "dashboard", "diffcheck", "guard", "hook", "preserve", "providers", "redact"]
+py-modules = [
+  "audit", "canary", "canary_runner", "dashboard", "diffcheck", "fixchecks", "guard", "healthcheck",
+  "hook", "preserve", "providers", "redact", "repair", "stalls",
+]
 
 [project.scripts]
 research-guard-audit = "audit:main"

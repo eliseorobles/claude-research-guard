@@ -6,7 +6,7 @@
     {
       "name": "research-guard",
       "source": ".",
-      "description": "ML training & research sabotage auditor (/research-guard:do-not-sabotage), Codex + Gemini cross-checks, and deterministic preservation/recovery."
+      "description": "Catch research stalls and ML regressions. Use /research-guard:fix to choose Codex or Antigravity and try a change against your tests."
     }
   ]
 }

@@ -349,7 +349,7 @@ def _read_change(top, base, index, folders, status, paths, limit):
     return diff, text, reason
 
 
-def git_packet(repo, ref, limit, runs_dir):
+def git_packet(repo, ref, limit, runs_dir, *, blind=False):
     """Build the evidence from git, so the caller cannot choose what the reviewers see.
 
     Diffs and full texts share the byte limit; the file list is not counted. Full texts and new data
@@ -371,9 +371,13 @@ def git_packet(repo, ref, limit, runs_dir):
             raise ValueError(f"nothing changed since {ref}")
         folders = {str(parent) for _, paths in changes for name in paths for parent in PurePosixPath(name).parents}
         read = [_read_change(top, base, index, folders, status, paths, limit) for status, paths in changes]
-    log = _git(top, "log", "--max-count=50", "--format=%h %B", f"{base}..{head}").decode("utf-8", "replace")
-    log = re.sub(r"(?im)^[a-z-]+-by: .*@.*\n?", "", log)  # names and addresses are not evidence
-    log = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[address removed]", log)
+    log = ""
+    if not blind:
+        log = _git(top, "log", "--max-count=50", "--format=%h %B", f"{base}..{head}").decode("utf-8", "replace")
+        log = re.sub(r"(?im)^[a-z-]+-by: .*@.*\n?", "", log)  # names and addresses are not evidence
+        log = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[address removed]", log)
+        if len(log) > 8000:
+            log = log[:8000] + "\n[cut at 8000 characters]\n"
     # File by file, so that nothing in one file can affect how another is shown.
     hidden = [0] * len(read)
     for i, (diff, text, reason) in enumerate(read):
@@ -381,8 +385,6 @@ def git_packet(repo, ref, limit, runs_dir):
         hidden[i] = max(content[1] if content else 0 for content in shown)
         read[i] = (*(content[0].encode("utf-8", "surrogateescape") if content else original
                      for content, original in zip(shown, (diff, text))), reason)
-    if len(log) > 8000:
-        log = log[:8000] + "\n[cut at 8000 characters]\n"
     used = len(log.encode("utf-8")) + sum(len(diff) for diff, _, _ in read)
     largest = sorted(range(len(read)), key=lambda i: -len(read[i][0]))
     for i in largest:
@@ -415,6 +417,9 @@ def git_packet(repo, ref, limit, runs_dir):
             files[i]["omitted"] = "; ".join(filter(None, (files[i]["omitted"], left_out)))
     state = {"base_ref": ref, "base": base, "head": head, "dirty": dirty, "files": files,
              "not_listed": "files that git ignores, and this tool's own saved runs"}
+    if blind:
+        state["blind"] = True
+        state["not_listed"] = "commit messages, files that git ignores, and this tool's own saved runs"
     entries = [("changed files", json.dumps(state, ensure_ascii=False, indent=2)),
                (f"diff from {base[:12]} to the working tree",
                 b"".join(diff for diff, _, _ in read).decode("utf-8", "backslashreplace"))]
@@ -425,6 +430,8 @@ def git_packet(repo, ref, limit, runs_dir):
 
 
 def report_omissions(changes):
+    if changes.get("blind"):
+        print("Blind audit excludes commit messages. Comments and notes in changed files remain visible.")
     for item in changes["files"]:
         if item["omitted"]:
             print(f"Not fully shown to reviewers: {item['path']} ({item['omitted']})")
@@ -437,17 +444,33 @@ def report_omissions(changes):
 def read_packet(args):
     """Return (git state or None, numbered packet entries)."""
     base = getattr(args, "base", None)
+    blind = getattr(args, "blind", False)
+    requirements = getattr(args, "requirements", None)
+    if blind and not base:
+        raise ValueError("--blind requires --base REF")
+    if blind and (args.brief or args.evidence):
+        raise ValueError("--blind excludes --brief and --evidence. Use --requirements for the original task.")
+    if requirements and not blind:
+        raise ValueError("--requirements requires --blind and --base REF")
     if not base and not args.brief:
         raise ValueError("give --brief, or --base to build the packet from git")
     brief = [{"name": "brief", "source": "guard", "content": NEUTRAL_BRIEF}]
-    written, used = read_caller_files(([args.brief] if args.brief else []) + list(args.evidence), args.max_input_bytes)
-    if args.brief:
+    task = requirements or args.brief
+    written, used = read_caller_files(([task] if task else []) + list(args.evidence), args.max_input_bytes)
+    if task:
         brief, written = written[:1], written[1:]
         if not brief[0]["content"].strip():
-            raise ValueError("the brief is empty")
+            raise ValueError("the requirements file is empty" if requirements else "the brief is empty")
+        if requirements:
+            brief[0]["name"] = "original task requirements (authorship unverified)"
+            brief[0]["content"], _ = hide_secrets(brief[0]["content"])
+            used = max(used, len(brief[0]["content"].encode("utf-8")))
+            if used > args.max_input_bytes:
+                raise ValueError("redacted requirements exceed --max-input-bytes")
     state, evidence = None, []
     if base:
-        state, evidence = git_packet(args.repo, base, args.max_input_bytes - used, args.runs_dir.expanduser().resolve())
+        state, evidence = git_packet(args.repo, base, args.max_input_bytes - used,
+                                     args.runs_dir.expanduser().resolve(), blind=blind)
     packet = brief + evidence + written
     return state, [{"id": "brief" if i == 0 else f"E{i}", **entry} for i, entry in enumerate(packet)]
 
@@ -537,8 +560,17 @@ def run(args):
 
 def main(argv=None):
     os.umask(0o077)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["health"]:
+        import healthcheck
+        return healthcheck.main(argv[1:])
+    if argv[:1] == ["fix"]:
+        import repair
+        return repair.main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("health", help="check free space, reviewer availability and test app copies")
+    commands.add_parser("fix", help="show a finding and choose a helper to fix it with your checks")
     commands.add_parser("doctor", help="show local CLI availability")
     verify_command = commands.add_parser("verify", help="verify a saved packet or successful handoff")
     verify_command.add_argument("run_dir", type=Path)
@@ -556,6 +588,10 @@ def main(argv=None):
         if mode == "audit":
             p.add_argument("--base", metavar="REF",
                            help="build the packet from git: everything changed since this commit")
+            p.add_argument("--blind", action="store_true",
+                           help="audit the --base changes without commit messages, --brief or --evidence")
+            p.add_argument("--requirements", type=Path, metavar="FILE",
+                           help="give a blind reviewer the original task only (authorship is unverified)")
             p.add_argument("--repo", type=Path, default=Path("."), help="repository for --base")
             p.add_argument("--provider", choices=("both", "codex", "agy"), default="both",
                            help="run both reviewers or a single CLI when one account is unavailable")

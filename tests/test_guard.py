@@ -536,6 +536,55 @@ class GitPacketTests(unittest.TestCase):
         self.assertIn("No training change.", contents["commit messages since the base"])
         self.assertNotIn("sam@example.com", (self.run_dir / "prompt.txt").read_text())
 
+    def test_blind_audit_excludes_the_log_before_budgeting_and_preserves_the_changes(self):
+        self.write("train.py", "lr = 6e-6\n")
+        self.commit("No training change. " * 200)
+        self.write("notes.md", "Check the new rate.\n")
+        state, contents = self.audit("--blind", "--max-input-bytes", "600")
+        self.assertTrue(state["blind"])
+        self.assertEqual(self.packet[0]["source"], "guard")
+        self.assertNotIn("commit messages since the base", contents)
+        self.assertNotIn("No training change.", (self.run_dir / "prompt.txt").read_text())
+        self.assertIn("+lr = 6e-6", self.diff(contents))
+        self.assertEqual(contents["notes.md"], "Check the new rate.\n")
+        self.assertIn("Blind audit", self.shown)
+        path = self.run_dir / "manifest.json"
+        manifest = json.loads(path.read_text())
+        del manifest["git"]["blind"]
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "git state"):
+            guard.verify(self.run_dir)
+
+    def test_blind_audit_labels_caller_supplied_requirements_and_redacts_recognized_secrets(self):
+        self.write("train.py", "lr = 6e-6\n")
+        task = self.work / "builder-is-right.md"
+        task.write_text("Keep the learning rate unchanged.\npassword = 'private123'\n")
+        self.audit("--blind", "--requirements", str(task))
+        brief = self.packet[0]
+        self.assertEqual((brief["id"], brief["source"]), ("brief", "caller"))
+        self.assertIn("authorship unverified", brief["name"])
+        self.assertNotIn(task.name, (self.run_dir / "prompt.txt").read_text())
+        self.assertEqual(brief["content"], "Keep the learning rate unchanged.\npassword = [secret removed]\n")
+        self.assertEqual({e["source"] for e in self.packet[1:]}, {"git"})
+
+    def test_blind_audit_rejects_extra_framing_before_dispatch(self):
+        self.write("train.py", "lr = 6e-6\n")
+        task = self.work / "task.md"
+        task.write_text("  \n")
+        base = ["--base", self.base]
+        runs = self.work / "runs"
+        for options, error in ((["--blind"], "--base"), ([*base, "--blind", "--brief", str(task)], "--brief"),
+                               ([*base, "--blind", "--evidence", str(task)], "--evidence"),
+                               ([*base, "--requirements", str(task)], "--blind"),
+                               ([*base, "--blind", "--requirements", str(task)], "empty")):
+            with self.subTest(options), patch.object(guard, "run_provider") as sent, \
+                    contextlib.redirect_stderr(io.StringIO()) as shown, self.assertRaises(SystemExit) as stop:
+                guard.main(["audit", "--repo", str(self.repo), "--runs-dir", str(runs), *options])
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn(error, shown.getvalue())
+            sent.assert_not_called()
+            self.assertFalse(runs.exists())
+
     def test_code_and_diffs_over_the_cap_are_an_error(self):
         runs = self.work / "runs"
         for name, cap in (("padded.py", 1000), ("train.py", 5000)):

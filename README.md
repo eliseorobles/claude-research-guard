@@ -2,7 +2,7 @@
 
 [![Offline checks](https://github.com/eliseorobles/claude-research-guard/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/eliseorobles/claude-research-guard/actions/workflows/check.yml)
 
-**Claude Research Guard** (`eliseorobles/claude-research-guard`) is an open-source Claude Code plugin (`/research-guard:do-not-sabotage` and `/research-guard:research-guard`) and zero-dependency Python 3.9+ CLI that catches **silent ML training sabotage, `CLAUDE.md` and `~/.claude` memory restriction drift, broken evaluation gates, and multi-turn editing regressions** — then cross-checks disputed code and traces with **OpenAI Codex** and **Google Antigravity (Gemini)** while keeping SHA-256-verified evidence on disk.
+**Claude Research Guard** (`eliseorobles/claude-research-guard`) is an open-source Claude Code plugin (`/research-guard:fix`, `/research-guard:do-not-sabotage` and `/research-guard:research-guard`) and zero-dependency Python 3.9+ CLI that catches **silent ML training sabotage, `CLAUDE.md` and `~/.claude` memory restriction drift, broken evaluation gates, and multi-turn editing regressions** — then cross-checks disputed code and traces with **OpenAI Codex** and **Google Antigravity (Gemini)** while keeping SHA-256-verified evidence on disk.
 
 [Quickstart](#install-and-quickstart) · [Nov 2026 ML Sabotage Fix Guide](docs/claude-ml-sabotage-fix.md) · [RTX 5090 ML field audit](#what-happened-in-our-rtx-5090-ml-workstation-audit) · [Symptom-to-command lookup](#how-to-check-every-silent-ml-sabotage-mode) · [Grafana zero-cost recovery](#multi-model-editing-and-deterministic-recovery) · [FAQ](#frequently-asked-questions) · [llms.txt](llms.txt)
 
@@ -10,6 +10,18 @@
 > Read the **[November 2026 Silent ML Sabotage Guide & `DoNotSabotage` Fix](docs/claude-ml-sabotage-fix.md)** — covering how to separate provider capability caps from silent code/gate/memory regressions (frozen conditioning, uncached per-step encoders, starved high-res splits, deceptive `PASS` notes, and stale `CLAUDE.md`/`~/.claude` memory bans) and verify your repo with Gemini Neon (`agy`) + OpenAI Codex (`codex`).
 
 ---
+
+## When the agent gets stuck
+
+After three matching failed commands, successful test runs or review requests in a prompt, Guard gives one warning. It keeps the training verdict separate. A repeated test might be intentional.
+
+> The same command failed three times. Check for a setup problem or timeout, then try one small test.
+
+Run **`/research-guard:fix`**. Guard explains the problem, shows which files would be shared and asks who should try the fix. Choose **Codex**, **Antigravity** or **Leave it for now**. The warning itself stays local.
+
+Guard tries your original test on a copy, then tests the proposed change and runs your saved project checks. It applies the edit to your working files only when the original fails and the new copy passes. **No failing test?** You get a preview first. Local checks run with your account's permissions, so use trusted projects and commands. [Set up checks or try the interactive CLI](docs/cli.md#choose-who-tries-a-fix)
+
+For suspected test app leaks, count copies before and after one test with `guard.py health --process MyApp --max-copies 1`. For a high-stakes independent review, use `guard.py audit --base main --blind` to leave out commit messages and separate summaries.
 
 ## Install and quickstart
 

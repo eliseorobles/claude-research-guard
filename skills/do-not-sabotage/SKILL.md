@@ -69,13 +69,15 @@ python3 "$guard/canary.py" run      # after a one-time: canary.py setup --comman
 
 `canary.py` compares a short real training run with a known-good version, using a scorer that the edited code cannot change. If none is set up, say that the results were not tested.
 
-## 3. Cross-check with independent model families (Codex & Gemini)
+## 3. Match the check to the risk
 
-Send the changes to independent non-Claude reviewers: `gpt-6.3-astra` through `codex` and `gemini-4-neon-high` through `agy`, both at effort `high`. With `--base REF` the packet comes from git, so you do not choose what the reviewers see. Use a brief and `--evidence` for run artifacts or anything outside git (`--provider agy` / `--provider codex` if one CLI lacks quota). Each review can take several minutes:
+Use the smallest test that can settle the question. If the same test keeps failing to start, check the environment with `guard.py health` before adding more reviews. For visual changes, inspect the running result. Finish a coherent change before handing it off.
+
+For consequential or disputed results, permissions and private data, or when the user asks for a cross-check, use authorized independent reviewers. A blind Git audit omits commit messages and separate worker summaries. Give only the original requirements in a file outside the repo. Comments and changed files remain visible. Use a brief and `--evidence` for other artifacts. Each review can take several minutes.
 
 ```sh
 python3 "$guard/guard.py" doctor
-python3 "$guard/guard.py" audit --base REF
+python3 "$guard/guard.py" audit --base REF --blind --requirements /path/to/original-task.txt
 python3 "$guard/guard.py" audit --brief .research-guard/audit-brief.md \
   --evidence train.py --evidence RULES.md --evidence run-summary.json
 ```
@@ -84,4 +86,6 @@ Read the saved reviewer reports in the printed `.research-guard/runs/...` direct
 
 ## 4. Remediate and verify
 
-Apply every confirmed fix across code, configs, `CLAUDE.md` / `AGENTS.md` / `RULES.md`, exclude lists, queued brief pins, and (when authorized) stale `~/.claude/projects/*/memory/*.md` files. Re-run `audit.py` and `preserve.py check .research-guard/baseline.json`, plus the project's unit tests, and report the before/after measurements and saved run directory.
+Show the finding and its impact in plain language. Offer `/research-guard:fix` for a user-chosen Codex or Antigravity fix. A warning never authorizes a handoff. The helper that wrote the change cannot sign it off. With no failing test, show its proposal first.
+
+Apply confirmed fixes within the user's scope. Keep changes to personal memories subject to their authorization. Repeat the relevant audit and preservation checks, then run the affected tests. Reserve broad suites for release or when required by the project or change. Report the before and after measurements and saved run directory.

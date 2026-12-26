@@ -62,7 +62,7 @@ A run fails when the score is more than 3% worse (`--tolerance`), a weight stopp
 
 ### Automatic checks in Claude Code (`hook.py`)
 
-The plugin's hooks run when Claude finishes a turn. If training or evaluation code, settings, rules or data changed, you get one message that starts with `PASS`, `CHECK` (a change that can affect results is missing from Claude's reply), `INCOMPLETE` or `FAIL`. It never blocks. Other work stays silent. If a canary is set up, any code change starts it, and Claude Code waits for the result (at most 280 seconds). Linked data is watched too, even when no code changed. When everything passes and the code is committed, that commit becomes the new known-good version. A score that is more than 15% better needs your review first. The first version stays on file, so slow drift is still caught.
+At the end of a turn, the plugin checks for changes. If training or evaluation code, settings, rules or data changed, you get one message that starts with `PASS`, `CHECK` (a change that can affect results is missing from Claude's reply), `INCOMPLETE` or `FAIL`. It never blocks. The separate retry warning can appear during a turn. If a canary is set up, any code change starts it, and Claude Code waits for the result (at most 280 seconds). Linked data is watched too, even when no code changed. When everything passes and the code is committed, that commit becomes the new known-good version. A score that is more than 15% better needs your review first. The first version stays on file, so slow drift is still caught.
 
 ```sh
 python3 "$guard/hook.py" set-name Sam   # Claude must begin every reply with this name
@@ -72,6 +72,51 @@ python3 "$guard/hook.py" clear-name
 ```
 
 The name has to appear within the first 80 characters of a reply. It is a cheap signal: a reply without it suggests that your instructions dropped out of Claude's context, so review what changed since the last reply that had it. Settings and results are stored in `~/.research-guard` (or `$RESEARCH_GUARD_HOME`), outside your projects. To compare turns, the hook saves the state of your files as unreferenced git objects in the repository, which are never pushed and which git cleans up by itself. Untracked files whose names look like secrets are skipped, and so are untracked files above 5 MB and tracked files above 50 MB. When a skipped file changes, the message says that it was not checked, except for `.env` files and large new JSON files.
+
+### When work stalls
+
+The Claude Code plugin watches selected foreground tool results within each prompt. Three failures of the same shell command, three successful runs of the same recognized test, or three matching review requests produce a single suggestion. A successful edit, a recognized file-changing command or recovery from a failure resets the counters. There is no change to the training verdict or known-good baseline. Use repeated measurements when they serve an experiment.
+
+The detector keeps a bounded set of counts and fingerprints per session. It does not read the transcript, save tool output or execute commands from an error. It can miss compound shell commands, changed prompts, background jobs or edits made by other programs. A warning describes what repeated, without judging intent.
+
+### Choose who tries a fix
+
+In Claude Code, run **`/research-guard:fix`**. In a terminal, run **`research-guard fix`** or use the Python commands below. The interactive flow shows the latest project warning and asks what should happen, which files to share, which test failed and who should try the fix. You can cancel without sending anything.
+
+```sh
+# Run from your project root. Use the absolute path to this plugin's scripts.
+guard=/path/to/claude-research-guard/skills/research-guard/scripts
+python3 "$guard/guard.py" fix --show
+python3 "$guard/guard.py" fix --save-check "python3 -m unittest tests.test_metrics"
+python3 "$guard/guard.py" fix
+```
+
+`--save-check` replaces the list for this Git project. Repeat it on one line to save several checks. Each command runs directly, without a shell. Use paths relative to the project root so each check sees the copy. Checks are optional, and the failing test is always required for automatic application.
+
+For a specific finding, preview the exact request locally. Use `--problem` to describe a different issue, or omit it to use the last warning. Verify that the warning belongs to this task.
+
+```sh
+python3 "$guard/guard.py" fix --prepare-only --problem "The encoder stopped learning" \
+  --goal "The encoder should learn on every batch" --file train.py \
+  --context tests/test_train.py --test "python3 -m unittest tests.test_train"
+```
+
+Replace `--prepare-only` with **`--launch --provider codex --expect ID`** or **`--launch --provider agy --expect ID`** to send the request to that helper once. Copy the request ID from the preview. The optional `--expect` check stops the handoff if the request or checks changed. Include `--preview` in both commands to see the suggestion without executing tests or applying it. In noninteractive use the command stays local unless you supply `--launch`. There is no automatic fallback to a second provider.
+
+- The helper receives the problem, goal and the contents of the named files. Repeat `--file` for files it may edit and `--context` for read-only evidence. The helper has no tools. It returns a short explanation and exact text replacements. Guard rejects out-of-scope, ambiguous or overlapping edits. It checks Python and JSON syntax and looks for new local audit findings.
+- Guard runs the failing test on the original, then on the proposal, then runs each saved check once. A recognized failing test from a retry warning must match the command you supplied. With no test, a test that already passes, a different test, or changes to recognized test files, Guard shows the patch first. A failed check, timeout, recognized empty suite or changed input prevents application. Only the verified changes go into the working tree. Nothing is staged or committed.
+- Each check runs on a fresh copy of tracked and nonignored project files on macOS or Linux. The copy excludes Git metadata, submodules, symlinks, secret-looking filenames, Python caches and `.research-guard`. Hard links, special files and oversized inputs prevent validation. Limits are 64 MiB per file, 512 MiB total and 50,000 files. The default time limits are 120 seconds per check (`--check-timeout`) and 900 seconds for the helper (`--timeout`).
+- **Use a trusted project and test commands.** A disposable copy still runs code with your account's OS permissions. Tests may execute the proposed code, read other files, contact the network or affect external services. Use `--preview` if you need to inspect the change first. File contents in the local copy can contain secrets. The outgoing request rejects known secret filenames and recognized credentials in selected files, but unusual secrets can slip through. Review the preview before sharing private material. The request limit is 128 KiB.
+- The project state folder shown by `hook.py status` holds the latest warning and saved checks. Its `fixes/` folder holds each request, provider logs, response, patch when available, check logs and `result.json`. Treat them as private. Exit 0 can mean preview or applied. Look at the message or saved status. Exit 1 means no usable fix or an error, 2 means incorrect usage and 130 means interrupted.
+
+### Check the test setup
+
+```sh
+python3 "$guard/guard.py" health
+python3 "$guard/guard.py" health --process "Test App" --max-copies 1 --json
+```
+
+Check free space and whether each helper is installed. For a suspected leak, use the exact executable name before and after one test. The optional process check shows counts for your user, age of the oldest copy and summed resident memory. Shared memory can be counted more than once. A high count is a reason to inspect cleanup. Guard leaves the apps alone. Exit 1 means the count exceeds your chosen limit and 2 means incomplete or invalid input. Guard cleans up its own reviewer and check process groups on POSIX, including after normal exits. Helpers that detach into another group are outside that cleanup.
 
 ## 2. Delegate independent cross-model reviews (`guard.py`)
 
@@ -90,6 +135,8 @@ python3 "$guard/guard.py" audit --brief question.md \
 ```
 
 `doctor` checks PATH availability. Antigravity uses `gemini-4-neon-high` by default (`--agy-model` accepts `gemini-*`). Codex uses `gpt-6.3-astra` (`--codex-model` accepts `gpt-*`) at effort `high`. Claude models are refused, because the work under review is usually Claude's. Both reviewers run at the same time, without tools, and each may take up to 900 seconds (`--timeout`). A run fails unless each CLI confirms the requested model and effort (for Antigravity, the effort is part of the model name). An audit by one reviewer is marked `partial`. Duplicate evidence basenames (such as `before/config.json` and `after/config.json`) are disambiguated automatically in the packet.
+
+**Blind Git audit.** Use `guard.py audit --base main --blind --requirements /path/to/original-task.txt --prepare-only` to inspect the packet before requesting independent reviews. The requirements file is optional. Keep it outside the repo and include only the original task. Guard cannot verify who wrote it. Blind mode excludes commit messages and refuses extra briefs or evidence. Changed files and comments remain visible. Resolve disagreements with a focused test. A model that built the fix should not be its independent reviewer.
 
 **What gets sent and saved.** Without `--base`, the runner sends only your brief and the UTF-8 contents of files named with `--evidence`. With `--base REF`, it sends every change since that commit, including uncommitted and untracked files: the diff, the full text of changed files, and the commit messages without email addresses. Files that git ignores now are never sent. Files whose names look like secrets, binary files and files that do not fit are left out and listed. Private keys, common token formats and plain passwords inside the other files are blanked and counted, but a secret in an unusual form can get through. The cap is 128 KiB (`--max-input-bytes`). Antigravity reads only the first 190,000 bytes of a packet, so a larger one is refused unless you choose `--provider codex`. After a review, the runner has Codex delete its session from this computer, because it repeats the packet, and warns you if that fails. Use `--prepare-only` to inspect `.research-guard/runs/<run>/prompt.txt` before sending. Each run records SHA-256 digests of inputs, prompt, stdout/stderr logs, and verified responses. Any reply containing NUL bytes, UTF-8 replacement floods, or runaway token degeneration is rejected automatically. Verify a completed handoff with `python3 "$guard/guard.py" verify PATH_TO_RUN` (add `--allow-partial` to verify surviving provider artifacts when one provider hit quota). [Cache walkthrough](../examples/cache-review.md) · [Live handoffs](../examples/live-handoffs.json)
 

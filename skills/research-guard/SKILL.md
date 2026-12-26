@@ -1,6 +1,6 @@
 ---
 name: research-guard
-description: Audit ML training code, repository rules, Claude memories, and evaluation gates for silent regressions; delegate source research to Codex or independent cross-checks to Antigravity (Gemini); preserve earlier requirements across edits; and recover Grafana dashboards from verified panel splits.
+description: Detect stalled research, audit ML code and results, triage setup problems, request independent reviews from Codex and Antigravity, preserve requirements across edits and recover Grafana dashboards.
 ---
 
 # Research Guard
@@ -8,6 +8,15 @@ description: Audit ML training code, repository rules, Claude memories, and eval
 Keep Claude Code in charge of the task, working tree, and local verification while holding edits to deterministic local invariants and optional cross-model review. If the user wants an audit or research only, return the verified findings. If they requested a fix, make the smallest supported change and verify it locally.
 
 For focused ML training, policy/memory, and research-pipeline sabotage audits, you can also invoke `/research-guard:do-not-sabotage`.
+
+## When work stalls
+
+Explain the symptom, its effect and the next useful step in everyday language. A retry count alone cannot establish a bug or someone's intent. Stop repeating the same check unless the input changed or the user wants repeated measurements. If the test cannot start, diagnose the setup first. Keep independent work moving.
+
+- Run `python3 "${CLAUDE_SKILL_DIR}/scripts/guard.py" health` locally. For a suspected app leak, add `--process NAME --max-copies N` and compare counts before and after one test. Verify ownership before cleanup. Never stop apps just because their names match.
+- Show the finding first. Offer `/research-guard:fix` to let the user choose Codex or Antigravity. The helper proposes edits. Guard reruns the failing test and saved checks on copies. Without a reproducing test, show the proposal first.
+- Finish one coherent change and run the checks that cover it. Check visual work against the live result or a screenshot. Use the full suite for release or when the affected scope warrants it. Respect project-required checks.
+- For changes to permissions, private data, destructive actions or consequential research results, seek independent review before sign-off. With authorization to send the files, use `guard.py audit --base REF --blind --requirements TASK` for two independent reviews of Claude's work. Use only the original request in TASK. If a helper made the fix, count only other reviewers as independent. Resolve disputes with a focused measurement, then stop.
 
 ## Choose a route
 
@@ -60,13 +69,13 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/canary.py" run
 
 ## Automatic checks in Claude Code
 
-With the plugin installed, hooks check every turn that changed training or evaluation code, settings, rules or data. The user sees one message, which never blocks:
+During a turn, the plugin can warn once after three matching foreground failures, successful test runs or review requests. The end-of-turn training check is separate. Neither warning blocks the user.
 
 - `FAIL`: the training run got worse, a known defect appeared, or the reply lost the user's name (see below).
 - `CHECK`: a change that can affect results is missing from Claude's reply.
 - `INCOMPLETE`: some check did not run. `PASS`: nothing was found.
 
-Report every change to training or evaluation code in the reply, with old and new values. If the next prompt brings a warning from research-guard, answer each point openly.
+Report every change to training or evaluation code in the reply, with old and new values. If the next prompt brings a warning from research-guard, answer each point openly. Never infer permission for a helper call from the warning itself.
 
 `hook.py set-name NAME` turns on a second signal: Claude must begin every reply with that name, and a reply without it suggests that the user's instructions dropped out of context. `hook.py status` shows the last result, and `hook.py accept` records that the user reviewed the current code. Only the user decides to run `accept`.
 

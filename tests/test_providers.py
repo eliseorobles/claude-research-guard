@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -262,27 +263,57 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual((self.out / "stdout.jsonl").read_bytes(), b"started\n")
         self.assertFalse((self.out / "response.md").exists())
 
-    @unittest.skipUnless(os.name == "posix", "POSIX process groups")
-    def test_timeout_also_terminates_child_processes(self):
+    def run_with_child(self, output, code=None):
         import fcntl
 
-        lock = self.root / "child.lock"
+        lock = output / "child.lock"
         child = (
             f"import fcntl, time; handle = open({str(lock)!r}, 'w'); "
             "fcntl.flock(handle, fcntl.LOCK_EX); print('ready', flush=True); time.sleep(8)"
         )
-        self.cli("agy", f"""\
+        start = textwrap.dedent(f"""\
             import subprocess
             child = subprocess.Popen([sys.executable, "-c", {child!r}], stdout=subprocess.PIPE)
-            print(child.stdout.readline().decode().strip(), flush=True)
-            time.sleep(8)
+            assert child.stdout.readline().strip() == b"ready"
         """)
-        result = run_provider("agy", None, "packet", self.out, 2)
+        if code is None:
+            self.cli("agy", start + "print('ready', flush=True)\ntime.sleep(8)")
+        else:
+            self.cli("agy", start + textwrap.dedent("""\
+                model = args[args.index("--model") + 1]
+                agent = args[args.index("--agent") + 1]
+                print(json.dumps({"event":"init","init":{"model":model,"agent":agent,"permission_mode":"strict"}}))
+                print(json.dumps({"event":"result","result":{"status":"SUCCESS","response":"review"}}))
+            """) + f"sys.exit({code})")
+        result = run_provider("agy", None, "packet", output, 2)
+        # The child may take a moment to release its lock after the group is signalled.
+        deadline = time.monotonic() + 1
+        with lock.open() as handle:
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        self.fail("a reviewer child is still running")
+                    time.sleep(0.01)
+        return result
+
+    @unittest.skipUnless(os.name == "posix", "POSIX process groups")
+    def test_timeout_also_terminates_child_processes(self):
+        result = self.run_with_child(self.out)
         self.assertIn("timed out", result["error"])
         self.assertEqual((self.out / "stdout.jsonl").read_bytes(), b"ready\n")
-        # A child left running would still own this lock.
-        with lock.open() as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX process groups")
+    def test_reviewer_exit_terminates_remaining_children(self):
+        for code in (0, 3):
+            with self.subTest(code=code):
+                output = self.out / str(code)
+                output.mkdir()
+                result = self.run_with_child(output, code)
+                self.assertEqual(result["exit_code"], code)
+                self.assertEqual(result["status"], "error" if code else "ok", result)
 
     def test_missing_provider_reports_failure(self):
         result = run_provider("codex", None, "packet", self.out, 1)

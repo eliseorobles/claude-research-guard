@@ -18,7 +18,7 @@ import tempfile
 import time
 import unicodedata
 
-LIMITS = {"session-start": 8, "prompt-submit": 20, "stop": 280}  # seconds, below the hooks.json timeouts
+LIMITS = {"session-start": 8, "prompt-submit": 20, "stop": 280, "tool-result": 3}  # below hooks.json timeouts
 MAX_FILE, MAX_TRACKED = 5_000_000, 50_000_000  # bytes; larger files are not compared
 MAX_LINES = 12
 COMMAND = f"python3 {shlex.quote(str(Path(__file__).resolve()))}"
@@ -359,10 +359,60 @@ def context(event, parts):
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n\n".join(parts)}} if parts else None
 
 
+FIX_HINT = "Want help? Run /research-guard:fix to choose Codex or Antigravity. This warning stays local."
+
+
+def test_digest(command):
+    """Remember which test failed without saving its arguments or running it from an event."""
+    return hashlib.sha256(json.dumps(shlex.split(command)).encode()).hexdigest()
+
+
+def remember_finding(folder, kind, message, **details):
+    """Keep the last warning separate from the project's pass/fail record."""
+    from redact import printable
+    save(folder / "finding.json", {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind,
+                                   "message": plain(printable(message), 900), **details})
+
+
+def tool_result(data):
+    """Nudge once during a loop. No snapshot, canary, transcript read or provider call."""
+    import fcntl
+    import stalls
+    event = data.get("hook_event_name")
+    if event not in ("PostToolUse", "PostToolUseFailure") or not data.get("session_id"):
+        return None
+    _, _, folder = locate(data["cwd"])
+    path = session_path(folder, data).with_suffix(".tools.json")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Parallel tools can finish together. Only serialize the small counter update.
+    with (folder / "activity.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = load(path)
+        prompt = hashlib.sha256(str(data.get("prompt_id")).encode()).hexdigest()[:16]
+        if prompt != state.get("prompt"):
+            state = {"prompt": prompt}
+        finding = stalls.observe(state, data)
+        save(path, state)
+    if not finding:
+        return None
+    message = finding["message"]
+    details = {}
+    if finding["kind"] in ("environment_retry", "command_retry"):
+        command = data["tool_input"]["command"].strip()
+        if stalls.is_test(command):
+            details["test_sha256"] = test_digest(command)
+    remember_finding(folder, finding["kind"], message, **details)
+    reply = context(event, [message, "Use a different check or work on an independent part of the task. "
+                            "Offer /research-guard:fix. Let the user choose whether to send anything."])
+    reply["systemMessage"] = f"CHECK - {message}\n{FIX_HINT}"
+    return reply
+
+
 def prompt_submit(data):
     name = load(home() / "config.json").get("name")
     root, is_git, folder = locate(data["cwd"])
     path = session_path(folder, data)
+    path.with_suffix(".tools.json").unlink(missing_ok=True)
     session = load(path)
     parts = []
     warnings = session.pop("warnings", None)
@@ -466,6 +516,9 @@ def stop(data):
         if good:
             report.attempt("The known-good update", lambda: update_known_good(root, project, end, report))
     message = write_message(report, files) if files or not good else None
+    if not good:
+        reasons = report.problems + report.not_run + report.doubts
+        remember_finding(folder, message[0].split()[0].lower(), " ".join([message[0], *reasons[:3]]))
     if message:
         project["last"] = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "lines": message}
     save(folder / "hook.json", project)
@@ -500,6 +553,9 @@ def write_message(report, files, limit=None):
         head = f"PASS - research-guard found no problems in {len(files)} changed file{'s' * (len(files) > 1)}."
     groups = [report.problems, report.not_run, report.doubts, report.facts, [f"Look at: {row}" for row in report.notes]]
     total = sum(map(len, groups))
+    warn = bool(report.problems or report.not_run or report.doubts)
+    if limit and warn:
+        limit -= 1  # keep the next action visible, even in a long report
     if limit and total + 1 > limit:
         room, shown = limit - 2, [0] * len(groups)
         while room:
@@ -508,8 +564,12 @@ def write_message(report, files, limit=None):
                     shown[k], room = shown[k] + 1, room - 1
         groups = [group[:count] for group, count in zip(groups, shown)]
     left = total - sum(map(len, groups))
-    return [head] + [f"- {plain(row)}" for group in groups for row in group] + \
-        ([f"- {left} more lines: {COMMAND} status"] if left else [])
+    lines = [head] + [f"- {plain(row)}" for group in groups for row in group]
+    if left:
+        lines.append(f"- {left} more lines: {COMMAND} status")
+    if warn:
+        lines.append(FIX_HINT)
+    return lines
 
 
 # --- command line ----------------------------------------------------------------------------------
@@ -525,7 +585,8 @@ def run_event(event):
     os.dup2(2, 1)
     reply = None
     try:
-        run = {"session-start": session_start, "prompt-submit": prompt_submit, "stop": stop}[event]
+        run = {"session-start": session_start, "prompt-submit": prompt_submit, "stop": stop,
+               "tool-result": tool_result}[event]
         reply = run(json.load(sys.stdin))
     except Cancelled:
         pass
@@ -590,11 +651,16 @@ def settings(args):
         print("Recorded your review. The next passing check of committed code can become the known-good version.")
     else:
         last = load(folder / "hook.json").get("last")
-        value = {"name": config.get("name"), "project": str(root), "git": is_git, "state": str(folder), "last": last}
+        finding = load(folder / "finding.json")
+        value = {"name": config.get("name"), "project": str(root), "git": is_git, "state": str(folder),
+                 "last": last, "finding": finding or None}
         print(json.dumps(value, indent=2) if args.json else "\n".join([
             f"Name check: {config.get('name') or 'off'}",
             f"Project: {root}" + ("" if is_git else " (not a git repository, so code checks are off)"),
             f"State folder: {folder}",
+            *([f"Last warning ({finding['time']}): {finding['message']}", FIX_HINT]
+              if finding.get("kind") in ("environment_retry", "command_retry", "repeated_test", "repeated_review")
+              else []),
             f"Last result: {last['time']}" if last else "Last result: none yet", *(last["lines"] if last else [])]))
     return 0
 

@@ -1,5 +1,5 @@
 {
-  "description": "Check each turn's changes to training and scoring code, and notice when Claude has lost your instructions.",
+  "description": "Check training changes and flag repeated retries, tests and reviews while work is in progress.",
   "hooks": {
     "SessionStart": [
       {
@@ -21,6 +21,32 @@
             "command": "python3",
             "args": ["${CLAUDE_PLUGIN_ROOT}/skills/research-guard/scripts/hook.py", "prompt-submit"],
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|PowerShell|Agent|Task|Write|Edit|MultiEdit|NotebookEdit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/skills/research-guard/scripts/hook.py", "tool-result"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "^(Bash|PowerShell|Agent|Task)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/skills/research-guard/scripts/hook.py", "tool-result"],
+            "timeout": 5
           }
         ]
       }

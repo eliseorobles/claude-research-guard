@@ -101,7 +101,7 @@ class HookCase(unittest.TestCase):
 
     def install(self):
         self.scripts.mkdir()
-        for name in ("hook.py", "redact.py"):
+        for name in ("hook.py", "redact.py", "stalls.py"):
             shutil.copy(SCRIPTS / name, self.scripts)
         for name, source in STUBS.items():
             (self.scripts / name).write_text(textwrap.dedent(source))
@@ -698,10 +698,55 @@ class RealModuleTests(HookCase):
         self.assertTrue(message.startswith("PASS"), message)
 
 
+class LiveWarningTests(HookCase):
+    def event(self, number, session="s1", prompt="p"):
+        data = {"session_id": session, "cwd": str(self.repo), "prompt_id": prompt,
+                "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_use_id": str(number),
+                "tool_input": {"command": "pytest --private-only"}, "error": "No module named private_info"}
+        done = self.run_script("tool-result", stdin=json.dumps(data))
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return json.loads(done.stdout) if done.stdout else None
+
+    def test_live_warning_never_calls_a_provider_or_fails_the_turn(self):
+        self.prompt()
+        for number in (1, 2, 2):
+            self.assertIsNone(self.event(number))
+        self.assertIsNone(self.event(3, session="another"))
+        notice = self.event(3)
+        self.assertIn("/research-guard:fix", notice["systemMessage"])
+        self.assertNotIn("decision", notice)
+        self.assertEqual(notice["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure")
+        self.assertIsNone(self.event(4))
+        self.assertIsNone(self.stop())
+        status = json.loads(self.run_script("status", "--json").stdout)
+        self.assertEqual(status["finding"]["kind"], "environment_retry")
+        self.assertIsNone(status["last"])
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn("private", "".join(p.read_text() for p in self.home.rglob("*.json")))
+
+    def test_prompts_start_fresh_even_with_an_interrupted_turn(self):
+        self.prompt()
+        self.assertIsNone(self.event(1))
+        self.assertIsNone(self.event(2))
+        self.prompt()
+        self.assertIsNone(self.event(3))
+        self.assertIsNone(self.event(4))
+        self.assertIsNone(self.event(5, prompt="new"))
+
+    def test_code_warning_is_also_available_for_a_user_initiated_fix(self):
+        self.prompt()
+        self.write("train.py", "lr = 0\n")
+        self.assertIn("/research-guard:fix", self.stop())
+        status = json.loads(self.run_script("status", "--json").stdout)
+        self.assertIn("lr is now 0", status["finding"]["message"])
+        self.assertEqual(status["finding"]["kind"], "check")
+
+
 class PluginFileTests(unittest.TestCase):
     def test_hooks_json_runs_this_script_for_each_event_with_enough_time(self):
         hooks = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
-        events = {"SessionStart": "session-start", "UserPromptSubmit": "prompt-submit", "Stop": "stop"}
+        events = {"SessionStart": "session-start", "UserPromptSubmit": "prompt-submit", "Stop": "stop",
+                  "PostToolUse": "tool-result", "PostToolUseFailure": "tool-result"}
         self.assertEqual(set(hooks), set(events))
         sys.path.insert(0, str(SCRIPTS))
         import hook

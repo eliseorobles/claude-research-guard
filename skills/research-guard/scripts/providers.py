@@ -269,7 +269,7 @@ def _stop_process(process):
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    else:
+    elif process.returncode is None:
         process.kill()
     process.wait()
 
@@ -318,11 +318,10 @@ def run_provider(provider: str, model: str | None, prompt: str, output_dir: Path
                 _running.add(process)
                 try:
                     process.communicate(data.encode("utf-8"), timeout=timeout)
-                except BaseException:
-                    _stop_process(process)
-                    raise
                 finally:
                     _running.discard(process)
+                    # A reviewer can exit normally while helpers in its private group still hold files open.
+                    _stop_process(process)
                     metadata["exit_code"] = process.returncode
                     if provider == "codex":
                         kept = _take_codex_session(output_dir, env)
