@@ -187,8 +187,9 @@ def _run(work, home, argv, log, timeout, baseline=False):
             _stop_process(process)
     if not kind and _empty_suite(log):
         raise ValueError(f"No tests ran or all were skipped. Check test selection in {log.name}.")
-    if kind == "pytest" and code == 5:
-        raise NeedsPreview(f"Pytest found no tests to run. Check test selection in {log.name}.")
+    # Both pytest and newer unittest versions use exit 5 when no tests ran.
+    if kind and code == 5:
+        raise NeedsPreview(f"{kind} found no tests to run. Check test selection in {log.name}.")
     if code and (not baseline or code < 0 or code in (126, 127)):
         raise ValueError(f"Check failed with exit code {code}. See {log.name}.")
     if kind:
