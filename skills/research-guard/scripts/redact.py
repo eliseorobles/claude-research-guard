@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 SECRET_PART = re.compile(
-    r"\.env|.*\.env(\.|$)|.*credentials?|\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|id_(rsa|dsa|ecdsa|ed25519)|kubeconfig"
+    r"\.env|.*\.env(\.|$)|.*credentials?|auth\.json$|\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|id_(rsa|dsa|ecdsa|ed25519)|kubeconfig"
     r"|.*\.(pem|p12|pfx|jks|keystore|tfvars|tfstate)$|.*passw(or)?ds?([^a-z]|$)|.*service[-_]?account"
     r"|(.*[^a-z])?(keys?|secrets?)([^a-z]|$)|(.*[^a-z])?(auth|access|api|refresh|bearer|hf|gh|github)[-_]?tokens?([^a-z]|$)",
     re.I)

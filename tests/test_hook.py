@@ -714,6 +714,11 @@ class LiveWarningTests(HookCase):
         self.assertIsNone(self.event(3, session="another"))
         notice = self.event(3)
         self.assertIn("/research-guard:fix", notice["systemMessage"])
+        self.assertIn("/research-guard:brainstorm", notice["systemMessage"])
+        self.assertIn("OpenCode Go", notice["systemMessage"])
+        self.assertIn("AskUserQuestion", notice["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("four Flash and one Pro", notice["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("Wait for the user's choice", notice["hookSpecificOutput"]["additionalContext"])
         self.assertNotIn("decision", notice)
         self.assertEqual(notice["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure")
         self.assertIsNone(self.event(4))
@@ -723,6 +728,22 @@ class LiveWarningTests(HookCase):
         self.assertIsNone(status["last"])
         self.assertEqual(self.calls(), [])
         self.assertNotIn("private", "".join(p.read_text() for p in self.home.rglob("*.json")))
+
+    def test_search_stall_offers_ideas_without_calling_go_or_storing_the_query(self):
+        self.prompt()
+        for number in range(4):
+            event = {"hook_event_name": "PostToolUse", "tool_name": "WebSearch", "session_id": "s1",
+                     "cwd": str(self.repo), "tool_use_id": str(number), "tool_input": {"query": "sensitive query"}}
+            done = self.run_script("tool-result", stdin=json.dumps(event))
+            self.assertEqual(done.returncode, 0, done.stderr)
+            if number == 2:
+                self.assertIn("DeepSeek V4.1 Flash", json.loads(done.stdout)["systemMessage"])
+            else:
+                self.assertEqual(done.stdout, "")
+        self.assertIn("/research-guard:brainstorm", self.run_script("status").stdout)
+        self.assertNotIn("sensitive query", "".join(p.read_text() for p in self.home.rglob("*.json")))
+        self.assertFalse(list(self.home.rglob("prompt.txt")))
+        self.assertIsNone(self.stop())
 
     def test_prompts_start_fresh_even_with_an_interrupted_turn(self):
         self.prompt()
@@ -752,6 +773,9 @@ class PluginFileTests(unittest.TestCase):
         import hook
         for event, word in events.items():
             (group,) = hooks[event]
+            if word == "tool-result":
+                for tool in ("WebSearch", "WebFetch"):
+                    self.assertRegex(tool, group["matcher"])
             (entry,) = group["hooks"]
             self.assertEqual((entry["type"], entry["command"]), ("command", "python3"))
             script, argument = entry["args"]

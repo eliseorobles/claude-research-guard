@@ -6,7 +6,7 @@
     {
       "name": "research-guard",
       "source": ".",
-      "description": "Catch research stalls and ML regressions. Use /research-guard:fix to choose Codex or Antigravity and try a change against your tests."
+      "description": "Catch research stalls and ML regressions. Brainstorm with DeepSeek via OpenCode Go or test a fix from Codex or Antigravity."
     }
   ]
 }

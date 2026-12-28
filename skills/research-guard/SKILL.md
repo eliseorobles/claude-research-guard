@@ -15,6 +15,7 @@ Explain the symptom, its effect and the next useful step in everyday language. A
 
 - Run `python3 "${CLAUDE_SKILL_DIR}/scripts/guard.py" health` locally. For a suspected app leak, add `--process NAME --max-copies N` and compare counts before and after one test. Verify ownership before cleanup. Never stop apps just because their names match.
 - Show the finding first. Offer `/research-guard:fix` to let the user choose Codex or Antigravity. The helper proposes edits. Guard reruns the failing test and saved checks on copies. Without a reproducing test, show the proposal first.
+- When research stalls, offer a choice between one Quick Flash reply, five parallel DeepSeek reports (four Flash and one Pro) via OpenCode Go, a local check and a tested fix. Use AskUserQuestion when available. Wait for the user's choice. If they choose DeepSeek, use `/research-guard:brainstorm` with a detailed brief, relevant files, results and failed approaches. Stop after one useful proposal and select a discriminating experiment.
 - Finish one coherent change and run the checks that cover it. Check visual work against the live result or a screenshot. Use the full suite for release or when the affected scope warrants it. Respect project-required checks.
 - For changes to permissions, private data, destructive actions or consequential research results, seek independent review before sign-off. With authorization to send the files, use `guard.py audit --base REF --blind --requirements TASK` for two independent reviews of Claude's work. Use only the original request in TASK. If a helper made the fix, count only other reviewers as independent. Resolve disputes with a focused measurement, then stop.
 
@@ -22,12 +23,13 @@ Explain the symptom, its effect and the next useful step in everyday language. A
 
 | Request | Route | Claude's role |
 | --- | --- | --- |
+| “We’re stuck. What other approaches could work?” | Offer `brainstorm` through `opencode-go/deepseek-v4.1-flash`. | Preview the relevant context, respect the user's choice and verify claims of state-of-the-art performance against primary sources. |
 | “Check if training or rules were silently broken.” | Local `audit.py` (`scan`, `training`, `policy`, `eval`, `diff`) and `canary.py run`, then `guard.py audit --base REF` (`codex` & `agy`). | Run the local checks first, compare the two independent reports, and verify every fix locally. |
 | “Research how this cache or algorithm should work.” | `research` sends the question to Codex with live web search enabled. | Inspect the primary sources and connect their assumptions to this workload. |
 | “Audit this patch or benchmark.” | `review` sends selected evidence to Antigravity (Gemini). | Give the reviewer a concrete claim to challenge, then run the proposed check locally. |
 | “We disagree on what the trace shows.” | `crosscheck` asks Codex and Antigravity to reason independently from the same packet. | Compare the reports against the trace. Resolve conflicting claims with a discriminating test. |
 
-Both CLIs use their existing logins. The defaults are `gpt-6.3-astra` and `gemini-4-neon-high`, both at effort `high`; override them with `--codex-model` (`gpt-*` only) or `--agy-model` (`gemini-*` only). Claude models are refused, because the work under review is usually Claude's. A review at this effort takes about five minutes, so give the command enough time (each provider may take up to 900 s). On `guard.py audit`, pass `--provider agy` or `--provider codex` if only one CLI is available; the run is then marked `partial`.
+The Codex and Antigravity CLIs use their existing logins. The defaults are `gpt-6.3-astra` and `gemini-4-neon-high`, both at effort `high`. Override them with `--codex-model` (`gpt-*` only) or `--agy-model` (`gemini-*` only). Claude models are refused, because the work under review is usually Claude's. A review at this effort takes about five minutes, so give the command enough time (each provider may take up to 900 s). On `guard.py audit`, pass `--provider agy` or `--provider codex` if only one CLI is available. The run is then marked `partial`.
 
 ## Audit ML training, rules, and evaluation gates locally
 

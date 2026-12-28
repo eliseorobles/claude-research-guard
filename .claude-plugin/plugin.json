@@ -1,7 +1,7 @@
 {
   "name": "research-guard",
-  "version": "0.5.0",
-  "description": "Catch stalled work and silent ML regressions. Choose Codex or Antigravity to try a fix and verify it with your own tests. Audit rules, evaluation gates and protected data locally.",
+  "version": "0.6.0",
+  "description": "Spot stalled research and ML regressions. Choose a DeepSeek V4.1 Flash brainstorm via OpenCode Go or a tested fix from Codex or Antigravity.",
   "license": "MIT",
   "author": {"name": "Eliseo Robles"},
   "repository": "https://github.com/eliseorobles/claude-research-guard",
@@ -13,6 +13,8 @@
     "codex",
     "gemini",
     "antigravity",
+    "deepseek",
+    "opencode-go",
     "reproducibility",
     "cross-model-verification"
   ]

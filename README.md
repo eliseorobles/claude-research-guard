@@ -2,7 +2,7 @@
 
 [![Offline checks](https://github.com/eliseorobles/claude-research-guard/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/eliseorobles/claude-research-guard/actions/workflows/check.yml)
 
-**Claude Research Guard** (`eliseorobles/claude-research-guard`) is an open-source Claude Code plugin (`/research-guard:fix`, `/research-guard:do-not-sabotage` and `/research-guard:research-guard`) and zero-dependency Python 3.9+ CLI that catches **silent ML training sabotage, `CLAUDE.md` and `~/.claude` memory restriction drift, broken evaluation gates, and multi-turn editing regressions** — then cross-checks disputed code and traces with **OpenAI Codex** and **Google Antigravity (Gemini)** while keeping SHA-256-verified evidence on disk.
+**Claude Research Guard** is a Claude Code plugin and zero-dependency Python 3.9+ CLI. It catches **silent ML training regressions, rule and memory drift, broken evaluation gates and stalled research**. Ask **DeepSeek V4.1 Flash** for experiment ideas through OpenCode Go, or use **Codex** and **Antigravity** to review evidence and propose tested fixes.
 
 [Quickstart](#install-and-quickstart) · [Nov 2026 ML Sabotage Fix Guide](docs/claude-ml-sabotage-fix.md) · [RTX 5090 ML field audit](#what-happened-in-our-rtx-5090-ml-workstation-audit) · [Symptom-to-command lookup](#how-to-check-every-silent-ml-sabotage-mode) · [Grafana zero-cost recovery](#multi-model-editing-and-deterministic-recovery) · [FAQ](#frequently-asked-questions) · [llms.txt](llms.txt)
 
@@ -13,19 +13,32 @@
 
 ## When the agent gets stuck
 
-After three matching failed commands, successful test runs or review requests in a prompt, Guard gives one warning. It keeps the training verdict separate. A repeated test might be intentional.
+After three matching failed commands, successful test runs, research requests or reviews in one prompt, Guard gives a warning. It keeps the training verdict separate. A repeated test might be intentional.
 
 > The same command failed three times. Check for a setup problem or timeout, then try one small test.
 
-Run **`/research-guard:fix`**. Guard explains the problem, shows which files would be shared and asks who should try the fix. Choose **Codex**, **Antigravity** or **Leave it for now**. The warning itself stays local.
+When research stalls, choose what happens next. The warning stays on your machine.
 
-Guard tries your original test on a copy, then tests the proposed change and runs your saved project checks. It applies the edit to your working files only when the original fails and the new copy passes. **No failing test?** You get a preview first. Local checks run with your account's permissions, so use trusted projects and commands. [Set up checks or try the interactive CLI](docs/cli.md#choose-who-tries-a-fix)
+| Choice | What happens |
+| --- | --- |
+| **Quick Flash** | `/research-guard:brainstorm` uses one **DeepSeek V4.1 Flash** request through **OpenCode Go**. Share the goal, constraints, evidence and previous attempts. Start here to conserve quota. |
+| **Five reports** | `/research-guard:brainstorm --swarm` asks four Flash reviewers about the thesis, bottleneck, architecture and scaling. **DeepSeek V4 Pro** looks for prior art and unconventional ideas. You get five linked Markdown reports and a local index. |
+| **Try a local check** | Keep working without sending anything to another model. |
+| **Try a tested fix** | `/research-guard:fix` shows the files to share and lets you choose **Codex** or **Antigravity**. Guard applies edits only when your test fails on the original copy and the new copy passes that test and your saved checks. Without a reproducing test, you get a preview. |
+
+Try a brainstorm directly in Claude Code.
+
+```text
+/research-guard:brainstorm Our rare-class recall stopped improving. What can we test in one GPU hour?
+```
+
+Quick Flash has a 32 KiB input budget. Five reports share 96 KiB total, with different code excerpts for each perspective. Models receive text and have no tools or live search. Verify any claim about the state of the art against primary sources. Local fix checks run with your account's permissions, so use trusted projects and commands. [Brainstorm and follow up](docs/cli.md#brainstorm-with-deepseek) · [Set up checks](docs/cli.md#choose-who-tries-a-fix)
 
 For suspected test app leaks, count copies before and after one test with `guard.py health --process MyApp --max-copies 1`. For a high-stakes independent review, use `guard.py audit --base main --blind` to leave out commit messages and separate summaries.
 
 ## Install and quickstart
 
-### Option A: Inside Claude Code (`do-not-sabotage` & `research-guard` skills)
+### Option A: Inside Claude Code
 
 ```text
 /plugin install research-guard --marketplace eliseorobles/claude-research-guard
@@ -121,12 +134,13 @@ python3 dashboard-study/recovery/experiment.py --verify
 
 | Route | Who does what |
 | --- | --- |
+| `brainstorm` | **DeepSeek V4.1 Flash** on **OpenCode Go** suggests experiments. Add `--swarm` for five independent reports including **V4 Pro**. The caller verifies results. |
 | `audit` | **Codex** and **Antigravity (Gemini)** independently audit an ML/research packet for silent gradient freezes, per-step recomputation, sample starvation, broken gates, and claim mismatches (`--provider agy` or `--provider codex` runs one CLI). |
 | `research` | **Codex** searches primary sources live; caller checks assumptions and tests locally. |
 | `review` | **Antigravity (Gemini)** reviews selected patches, configs, or traces; caller reproduces findings. |
 | `crosscheck` | **Both reviewers** evaluate the identical offline packet in isolated sandboxes; caller resolves disagreements with a local test. |
 
-Each run saves raw inputs, prompt, stream logs, responses, and SHA-256 hashes under `.research-guard/runs/`. Run `--prepare-only` to inspect a packet before sending, and `guard.py verify` to check integrity later. [CLI reference and privacy details](docs/cli.md)
+Brainstorms save the question, supplied evidence, prompt, answer, hashes and a minimal billing receipt in `~/.research-guard/brainstorms/`. Other review routes save inputs, prompt, stream logs, responses and SHA-256 hashes under `.research-guard/runs/`. Run `--prepare-only` to inspect a packet before sending, and `guard.py verify` to check integrity later. [CLI reference and privacy details](docs/cli.md)
 
 ---
 

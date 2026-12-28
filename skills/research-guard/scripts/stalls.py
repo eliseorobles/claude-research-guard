@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shlex
 
@@ -12,6 +13,7 @@ MESSAGES = {
     "command_retry": "The same command failed three times. Check the error and fix the cause before retrying.",
     "repeated_test": "The same test command succeeded three times. Reuse the result unless you expect it to vary.",
     "repeated_review": "The same review was requested three times. Test the finding or explain what is still unclear.",
+    "repeated_research": "The same research request came up three times. Try a different hypothesis or source.",
 }
 WRITES = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 ENVIRONMENT = re.compile(
@@ -19,6 +21,7 @@ ENVIRONMENT = re.compile(
     r"permission denied|no space left|out of memory|cannot allocate memory|too many open files|"
     r"connection refused|address already in use|could not resolve host|exit (?:code|status) 124\b", re.I)
 REVIEW = re.compile(r"\b(?:review(?:er)?|audit(?:or)?|cross[- ]?check)\b", re.I)
+RESEARCH = re.compile(r"\b(?:research(?:er)?|literature search|find papers|survey the literature)\b", re.I)
 
 
 def _fingerprint(value):
@@ -49,6 +52,8 @@ def _shell_action(command):
     sub = words[1] if len(words) > 1 else ""
     if name in ("guard.py", "research-guard") and sub in ("review", "audit", "crosscheck"):
         return "repeated_review"
+    if name in ("guard.py", "research-guard") and sub == "research" and "--brief" in words:
+        return "repeated_research"
     if (name in ("pytest", "py.test", "unittest", "jest", "vitest") or
             name in ("npm", "pnpm", "yarn", "bun", "go", "cargo", "dotnet", "swift", "gradle", "gradlew", "make")
             and (sub == "test" or words[1:3] == ["run", "test"]) or name == "xcodebuild" and "test" in words):
@@ -88,14 +93,25 @@ def observe(state: dict, data: dict) -> dict | None:
             kind = "environment_retry" if setup else "command_retry"
         else:
             kind = _shell_action(command)
-    elif name in ("Agent", "Task") and not failed:
+    elif name in ("WebSearch", "WebFetch"):
+        query = args.get("query" if name == "WebSearch" else "url")
+        if not isinstance(query, str) or not query.strip():
+            return None
+        # Preserve distinctions such as different domain filters or questions about the same page.
+        key = _fingerprint(name + json.dumps(args, sort_keys=True))
+        kind = "repeated_research"
+    elif name in ("Agent", "Task"):
         prompt = args.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return None
-        if not any(REVIEW.search(str(args.get(field, ""))) for field in ("prompt", "description", "subagent_type")):
+        summary = " ".join(str(args.get(field, "")) for field in ("prompt", "description", "subagent_type"))
+        if REVIEW.search(summary):
+            kind = "repeated_review"
+        elif RESEARCH.search(summary):
+            kind = "repeated_research"
+        else:
             return None
-        key = _fingerprint("review " + " ".join(prompt.split()))
-        kind = "repeated_review"
+        key = _fingerprint(kind + " " + " ".join(prompt.split()))
     else:
         return None
 

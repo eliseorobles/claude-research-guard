@@ -86,6 +86,6 @@ Read the saved reviewer reports in the printed `.research-guard/runs/...` direct
 
 ## 4. Remediate and verify
 
-Show the finding and its impact in plain language. Offer `/research-guard:fix` for a user-chosen Codex or Antigravity fix. A warning never authorizes a handoff. The helper that wrote the change cannot sign it off. With no failing test, show its proposal first.
+Show the finding and its impact in plain language. If the research is stuck, offer `/research-guard:brainstorm` for one Flash reply or five parallel Flash and Pro reports on OpenCode Go, another local check, or `/research-guard:fix` for a tested Codex or Antigravity fix. Wait for the user's choice before sending any evidence. A warning never authorizes a handoff. The helper that wrote the change cannot sign it off. With no failing test, show its proposal first.
 
 Apply confirmed fixes within the user's scope. Keep changes to personal memories subject to their authorization. Repeat the relevant audit and preservation checks, then run the affected tests. Reserve broad suites for release or when required by the project or change. Report the before and after measurements and saved run directory.

@@ -73,6 +73,18 @@ class StallTests(unittest.TestCase):
         self.check_three("repeated_review", name="Agent",
                          tool_input={"subagent_type": "code-reviewer", "prompt": "Check the login flow."})
 
+    def test_matching_research_questions_only_and_no_raw_queries_in_state(self):
+        for i in range(4):
+            self.assertIsNone(self.event(name="WebFetch", tool_input={"url": "https://example.org",
+                                                                    "prompt": f"private topic {i}"}))
+        self.check_three("repeated_research", name="WebSearch", tool_input={"query": "private topic"})
+        self.check_three("repeated_research", name="WebFetch", error="unavailable",
+                         tool_input={"url": "https://example.org", "prompt": "private topic"})
+        self.check_three("repeated_research", name="Agent", tool_input={"prompt": "Research private topic"})
+        self.check_three("repeated_research", "research-guard research --brief private.md")
+        self.assertNotIn("private", json.dumps(self.state))
+        self.assertNotIn("example.org", json.dumps(self.state))
+
     def test_ignored_events_and_background_launches(self):
         for _ in range(4):
             for command in ("cat tests.py", "echo pytest", "pytest && echo OK", "pytest --help", "pytest --version",

@@ -1,5 +1,5 @@
 {
-  "description": "Check training changes and flag repeated retries, tests and reviews while work is in progress.",
+  "description": "Check training changes and offer a DeepSeek brainstorm when research stalls. Hooks stay local.",
   "hooks": {
     "SessionStart": [
       {
@@ -27,7 +27,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^(Bash|PowerShell|Agent|Task|Write|Edit|MultiEdit|NotebookEdit)$",
+        "matcher": "^(Bash|PowerShell|Agent|Task|WebSearch|WebFetch|Write|Edit|MultiEdit|NotebookEdit)$",
         "hooks": [
           {
             "type": "command",
@@ -40,7 +40,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "^(Bash|PowerShell|Agent|Task)$",
+        "matcher": "^(Bash|PowerShell|Agent|Task|WebSearch|WebFetch)$",
         "hooks": [
           {
             "type": "command",

@@ -360,6 +360,17 @@ def context(event, parts):
 
 
 FIX_HINT = "Want help? Run /research-guard:fix to choose Codex or Antigravity. This warning stays local."
+STALL_HINT = ("Choose /research-guard:brainstorm for one DeepSeek V4.1 Flash reply or five Flash and Pro reports via "
+              "OpenCode Go, or /research-guard:fix for a tested fix. Nothing sent.")
+STALL_CHOICE = (
+    "If research has stalled, use AskUserQuestion to offer a choice now. Explain what repeated and which "
+    "relevant research context would be shared via OpenCode Go. Give four options: Quick DeepSeek V4.1 Flash "
+    "(one call, recommended), Five reports (four Flash and one Pro), a tested fix with /research-guard:fix, "
+    "or another local approach. Wait for the user's choice before sending anything. If they choose DeepSeek, "
+    "use research-guard:brainstorm with the chosen mode, goal, "
+    "constraints, measurements, failed attempts and relevant evidence. Skip the offer if this is an "
+    "intentional repeat or the user already declined it for this problem."
+)
 
 
 def test_digest(command):
@@ -402,9 +413,8 @@ def tool_result(data):
         if stalls.is_test(command):
             details["test_sha256"] = test_digest(command)
     remember_finding(folder, finding["kind"], message, **details)
-    reply = context(event, [message, "Use a different check or work on an independent part of the task. "
-                            "Offer /research-guard:fix. Let the user choose whether to send anything."])
-    reply["systemMessage"] = f"CHECK - {message}\n{FIX_HINT}"
+    reply = context(event, [message, STALL_CHOICE])
+    reply["systemMessage"] = f"CHECK - {message}\n{STALL_HINT}"
     return reply
 
 
@@ -658,8 +668,9 @@ def settings(args):
             f"Name check: {config.get('name') or 'off'}",
             f"Project: {root}" + ("" if is_git else " (not a git repository, so code checks are off)"),
             f"State folder: {folder}",
-            *([f"Last warning ({finding['time']}): {finding['message']}", FIX_HINT]
-              if finding.get("kind") in ("environment_retry", "command_retry", "repeated_test", "repeated_review")
+            *([f"Last warning ({finding['time']}): {finding['message']}", STALL_HINT]
+              if finding.get("kind") in ("environment_retry", "command_retry", "repeated_test", "repeated_review",
+                                         "repeated_research")
               else []),
             f"Last result: {last['time']}" if last else "Last result: none yet", *(last["lines"] if last else [])]))
     return 0

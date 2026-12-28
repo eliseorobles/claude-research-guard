@@ -75,9 +75,51 @@ The name has to appear within the first 80 characters of a reply. It is a cheap 
 
 ### When work stalls
 
-The Claude Code plugin watches selected foreground tool results within each prompt. Three failures of the same shell command, three successful runs of the same recognized test, or three matching review requests produce a single suggestion. A successful edit, a recognized file-changing command or recovery from a failure resets the counters. There is no change to the training verdict or known-good baseline. Use repeated measurements when they serve an experiment.
+The Claude Code plugin watches selected foreground tool results within each prompt. Three matching shell failures, successful test runs, reviews or research requests produce a single suggestion. The detector recognizes repeated WebSearch and WebFetch calls, research agents and `guard.py research --brief` commands. A successful edit, a recognized file-changing command or recovery from a failure resets the counters. There is no change to the training verdict or known-good baseline. Use repeated measurements when they serve an experiment.
 
 The detector keeps a bounded set of counts and fingerprints per session. It does not read the transcript, save tool output or execute commands from an error. It can miss compound shell commands, changed prompts, background jobs or edits made by other programs. A warning describes what repeated, without judging intent.
+
+### Brainstorm with DeepSeek
+
+When research stalls, Guard asks Claude to offer **Quick Flash**, **Five reports**, a local check or a tested fix. The hook runs locally. Choose a brainstorm to share the goal, baselines, constraints, failed attempts, relevant code and results. Use `/research-guard:brainstorm` in Claude Code or run the terminal commands below. From a source checkout, replace `research-guard` with `python3 "$guard/guard.py"`.
+
+```sh
+research-guard doctor --check-go
+research-guard brainstorm "How could we improve retrieval recall without increasing latency?"
+```
+
+**Quick Flash** makes one DeepSeek V4.1 Flash request. A question alone sends no files. You can also use `-` for standard input or `--brief FILE`. Add `--repo .` for a local search of the current Git working tree. Guard ranks text excerpts by their relevance to the question. Specify a subfolder to narrow the search.
+
+**Five reports** makes five independent requests in parallel. Each receives the same verbatim brief, any explicit evidence and its own selection of excerpts. The four Flash reports cover implementation versus goals, technical bottlenecks, architectural robustness, and scalability. V4 Pro looks at prior art, differentiation and unusual approaches. This mode consumes more subscription quota. Start with a local preview.
+
+```sh
+research-guard brainstorm --swarm --brief question.md --repo . --prepare-only
+```
+
+Check the listed files and input size. Open the printed run folder to inspect the prompts and `context.json`, which records selected line ranges and files skipped during screening. Replace `--prepare-only` with `--expect ID` using the printed request ID. The request stops before sending if the selected content or effort changed. Without `--prepare-only`, the command makes the chosen requests immediately.
+
+| Setting | Quick Flash | Five reports |
+| --- | --- | --- |
+| Model calls | One Flash | Four Flash and one Pro |
+| Default input cap | 32 KiB | 96 KiB across all five prompts, including repeated text |
+| Output limit | 4,096 tokens | 4,096 tokens per report |
+| Effort requested | `high` | `high` |
+| Result | Answer printed and saved | `index.md` links to each verified report |
+
+Use `--max-input-bytes` for a different total input budget or `--effort max` for a higher reasoning request. Byte limits bound request sizes, not exact subscription consumption. The default timeout is 180 seconds per request. The model receipt confirms the model and billing source. Effort is the setting requested. There is no automatic retry, paid fallback or sixth summarizer call.
+
+**What gets shared.** With `--repo`, local screening collects up to 2 MiB of eligible text from tracked and nonignored untracked files. It skips hidden paths, links, recognized credentials, common data and output folders, generated files and binaries. Guard selects excerpts from that pool. A report can miss important code. Repeat `--evidence FILE` to include essential UTF-8 files in full in every prompt. For Quick Flash only, `--base REF` switches to a Git change packet with available full text and commit messages, following the audit rules below. Review the preview for sensitive details that pattern matching can miss.
+
+**Follow up cheaply.** Read one report or use a single Flash follow-up with the prior question and answer. Supply the original run folder for a Quick response or a single track folder from a five-report run. Reattach only the evidence you need again.
+
+```sh
+research-guard verify PATH_TO_RUN
+research-guard brainstorm "Which idea is cheapest to disprove?" --follow-up PATH_TO_RUN/02-bottleneck
+```
+
+**Subscription and privacy.** Connect [OpenCode Go](https://opencode.ai/docs/console/go/) using `/connect` in OpenCode. DeepSeek requires Global regions in your workspace. Guard uses OpenCode's existing Go login and sends text directly to the Go endpoint. It leaves the global OpenCode agent and settings alone. The model IDs are `opencode-go/deepseek-v4.1-flash` and `opencode-go/deepseek-v4-pro`. `doctor` is local. `doctor --check-go` checks your allowance and Extra Usage setting without sending a prompt. Guard requires available quota and Extra Usage off before dispatch. It rejects answers without matching model and zero-balance Go receipts.
+
+**Saved results.** By default, `~/.research-guard/brainstorms/` holds prompts, visible answers, minimal receipts and hashes. Use `RESEARCH_GUARD_HOME` or `--runs-dir` to change the location. Treat the files as private. Guard screens answers for recognizable credentials before saving them. If a report fails, the others remain available. The run exits 1 and `verify --allow-partial` checks the surviving reports. The index collects the recommendations and links. In Claude Code the caller synthesizes the results. Models have no live search or tools. Test the ideas and check current primary sources before claiming an improvement over the state of the art.
 
 ### Choose who tries a fix
 
