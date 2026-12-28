@@ -1,6 +1,6 @@
 {
   "name": "research-guard",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Spot stalled research and ML regressions. Choose a DeepSeek V4.1 Flash brainstorm via OpenCode Go or a tested fix from Codex or Antigravity.",
   "license": "MIT",
   "author": {"name": "Eliseo Robles"},

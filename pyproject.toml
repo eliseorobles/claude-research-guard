@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "claude-research-guard"
-version = "0.6.0"
+version = "0.7.0"
 description = "Catch ML regressions and stalled research, brainstorm with DeepSeek through OpenCode Go, and test proposed Codex or Antigravity fixes locally."
 readme = "README.md"
 license = {text = "MIT"}
@@ -35,7 +35,7 @@ Issues = "https://github.com/eliseorobles/claude-research-guard/issues"
 package-dir = {"" = "skills/research-guard/scripts"}
 py-modules = [
   "audit", "canary", "canary_runner", "dashboard", "diffcheck", "fixchecks", "guard", "healthcheck",
-  "hook", "opencode_go", "preserve", "providers", "redact", "repair", "research_context", "stalls", "swarm",
+  "hook", "opencode_go", "preserve", "providers", "redact", "repair", "research_context", "stalls", "swarm", "testproof",
 ]
 
 [project.scripts]

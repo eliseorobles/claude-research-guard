@@ -583,6 +583,8 @@ def _selected_providers(args):
 def run(args):
     # Refuse a wrong model before anything is written or sent.
     if args.command == "brainstorm":
+        if args.retry:
+            return swarm.retry(args, args.retry.expanduser(), write_json)
         models = {"opencode-go": opencode_go.DEEPSEEK_MODEL}
     else:
         models = {provider: select_model(provider, getattr(args, provider + "_model", None))
@@ -607,7 +609,9 @@ def run(args):
                 spans.append([chunk["path"], first, last])
         if not spans:
             raise ValueError("No repository excerpt fits this request. Reduce the brief or select individual files.")
-        context = {"included": spans, "skipped": skipped}
+        details = research_context.coverage(entries, {"flash": spans})
+        context = {"included": spans, "skipped": skipped, **details}
+        research_context.report_coverage(details)
     prompt = build_prompt(args.command, files)
     encoded = prompt.encode("utf-8")
     if args.command == "brainstorm" and len(encoded) > args.max_input_bytes:
@@ -740,7 +744,11 @@ def main(argv=None):
         p.add_argument("--timeout", type=positive, default=180 if brainstorm else 900, help="seconds per provider")
         if brainstorm:
             p.add_argument("--swarm", action="store_true", help="run four Flash reports and one Pro report in parallel")
-            p.add_argument("--effort", choices=("high", "max"), default="high", help="requested reasoning effort")
+            p.add_argument("--retry", type=Path, metavar="RUN",
+                           help="retry only missing reports with the original models and a shorter request")
+            p.add_argument("--dialog", action="store_true",
+                           help="show macOS Retry missing and Keep results buttons for an incomplete swarm")
+            p.add_argument("--effort", choices=("high", "max"), help="requested reasoning effort (default high)")
             p.add_argument("topic", nargs="?", help="question in quotes, or - to read from stdin")
             p.add_argument("--follow-up", type=Path, metavar="RUN", help="include a verified prior question and answer")
             p.add_argument("--expect", metavar="ID", help="send only if the question and context match the preview")
@@ -762,10 +770,17 @@ def main(argv=None):
             p.add_argument("--agy-model", help="Gemini model ID from agy models (gemini-*)")
     args = parser.parse_args(argv)
     if args.command == "brainstorm":
+        if args.retry and (args.topic is not None or args.brief or args.evidence or args.follow_up
+                           or args.repo or args.base or args.effort):
+            parser.error("--retry uses the saved question, evidence, models and effort. Leave out new inputs.")
+        if args.dialog and (sys.platform != "darwin" or not (args.swarm or args.retry) or args.prepare_only
+                            or (args.retry and args.expect)):
+            parser.error("--dialog is for an interactive Mac swarm or retry without a separate retry approval")
         if args.swarm and args.base:
             parser.error("Use --repo for the screened five-report snapshot. --base is for single brainstorms.")
+        args.effort = args.effort or "high"
         if args.max_input_bytes is None:
-            args.max_input_bytes = swarm.DEFAULT_BUDGET if args.swarm else 32768
+            args.max_input_bytes = swarm.DEFAULT_BUDGET if args.swarm or args.retry else 32768
     if args.command == "doctor":
         for name in ("claude", "codex", "agy", "opencode"):
             print(f"{name}: {shutil.which(name) or 'missing from PATH'}")

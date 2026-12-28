@@ -18,6 +18,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/research-guard/scripts"))
 import guard
 import opencode_go
+import swarm
 
 
 FLASH = "deepseek-v4.1-flash"
@@ -45,6 +46,7 @@ class SwarmTests(unittest.TestCase):
         self.request = stack.enter_context(patch.object(opencode_go, "request", side_effect=self.reply))
         self.extra_usage = False
         self.bad_pro = False
+        self.incomplete = set()
         self.pro_answer = None
         self.effort = "high"
         self.barrier = None
@@ -67,10 +69,11 @@ class SwarmTests(unittest.TestCase):
         if self.barrier:
             self.barrier.wait()
         billing = "balance" if self.bad_pro and model == PRO else "go"
+        finish = "length" if any(role in prompt for role in self.incomplete) else "stop"
         return json.dumps({
             "model": model,
             "usage": {"cost": 0, "opencode": {"billing_source": billing}},
-            "choices": [{"finish_reason": "stop", "message": {"content": answer}}],
+            "choices": [{"finish_reason": finish, "message": {"content": answer}}],
         }).encode()
 
     def swarm(self, *args, expected=0):
@@ -179,6 +182,137 @@ class SwarmTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(run)
         self.verify(run, allow_partial=True)
+
+    def partial(self, *args):
+        self.incomplete = {swarm.TRACKS[slug][2] for slug in ("02-bottleneck", "05-wildcards")}
+        shown = self.swarm("Try σ = 1.\r\nKeep this exact brief.", *args, expected=1)
+        self.assertIn("3/5", shown)
+        self.assertIn("--retry", shown)
+        self.incomplete.clear()
+        self.posts.clear()
+        self.request.reset_mock()
+        run, = self.runs.iterdir()
+        return run
+
+    def test_selective_retry_reuses_only_original_snapshot_and_merges_verified_replies(self):
+        self.effort = "max"
+        Path("notes.md").write_text("Keep this measurement.")
+        subprocess.run(["git", "init", "-q"], check=True)
+        for n in range(14):
+            Path(f"model{n}.py").write_text(f"metric = {n}  # baseline test feature design architecture\n")
+        run = self.partial("--repo", ".", "--evidence", "notes.md", "--effort", "max")
+        before = {p: p.read_bytes() for p in run.rglob("*") if p.is_file()}
+        Path("notes.md").unlink()
+        for path in Path(".").glob("*.py"):
+            path.write_text("never resend the checkout")
+        args = ("--retry", run)
+        shown = self.swarm(*args, "--prepare-only")
+        preview = Path(re.search(r"Run directory: (.*)", shown)[1])
+        self.verify(preview)
+        token = re.search(r"Request ID: (\w+)", shown)[1]
+        self.swarm(*args, "--max-input-bytes", 10, "--expect", token, expected=2)
+        self.swarm(*args, "--expect", "incorrect", expected=2)
+        self.swarm(*args, expected=1)  # no terminal and no approval
+        self.request.assert_not_called()
+        shown = self.swarm(*args, "--expect", token)
+        merged = Path(re.search(r"Run directory: (.*)", shown)[1])
+        self.assertIn("5/5", self.verify(merged))
+        self.assertEqual(before, {p: p.read_bytes() for p in run.rglob("*") if p.is_file()})
+        self.assertEqual(Counter(m for m, _, _ in self.posts), {FLASH: 1, PRO: 1})
+        for model, prompt, _ in self.posts:
+            track = "02-bottleneck" if model == FLASH else "05-wildcards"
+            self.assertEqual(prompt.encode(), (preview / track / "prompt.txt").read_bytes())
+            self.assertIn("Try σ = 1.\r\nKeep this exact brief.", prompt)
+            self.assertIn("Keep this measurement.", prompt)
+            self.assertNotIn("never resend", prompt)
+            self.assertLess(len(prompt.encode()), len(before[run / track / "prompt.txt"]))
+            self.assertEqual(prompt.count('"path":'), 1)
+        for track in ("01-thesis", "03-robustness", "04-scale"):
+            for name in ("stdout.json", "response.md", "prompt.txt"):
+                self.assertEqual((merged / track / name).read_bytes(), before[run / track / name])
+        manifest = json.loads((merged / "manifest.json").read_bytes())
+        self.assertEqual(manifest["retry"]["input_bytes"], sum(len(p.encode()) for _, p, _ in self.posts))
+        self.assertIn("Kept 3", (merged / "index.md").read_text())
+        manifest["retry"]["tracks"] = ["01-thesis"]
+        (merged / "manifest.json").write_text(json.dumps(manifest))
+        with self.assertRaises(ValueError):
+            self.verify(merged)
+
+    def test_retry_rejects_incompatible_inputs_or_damaged_source_before_dispatch(self):
+        run = self.partial()
+        self.swarm("--retry", run, "--repo", ".", expected=2)
+        self.swarm("--retry", run, "--effort", "max", expected=2)
+        self.swarm("--retry", run, "Replace the brief", expected=2)
+        for target in ("02-bottleneck/prompt.txt", "01-thesis/response.md", "04-scale/stdout.json", "index.md"):
+            path = run / target
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            self.swarm("--retry", run, "--prepare-only", expected=2)
+            path.write_bytes(original)
+        prompt = run / "05-wildcards/prompt.txt"
+        original = self.root / "another-file"
+        prompt.rename(original)
+        prompt.symlink_to(original)
+        self.swarm("--retry", run, "--prepare-only", expected=2)
+        self.request.assert_not_called()
+
+    def test_no_retry_for_prepared_or_finished_runs(self):
+        for flags in (["--prepare-only"], []):
+            shown = self.swarm("Which experiment?", *flags)
+            run = Path(re.search(r"Run directory: (.*)", shown)[1])
+            self.request.reset_mock()
+            self.swarm("--retry", run, "--prepare-only", expected=2)
+            self.request.assert_not_called()
+
+    def test_explicit_retry_after_no_replies_rechecks_go_policy(self):
+        self.extra_usage = True
+        self.swarm("Compare baselines.", expected=1)
+        run, = self.runs.iterdir()
+        self.request.reset_mock()
+        shown = self.swarm("--retry", run, "--prepare-only")
+        self.request.assert_not_called()
+        self.assertIn("0 of 5", shown)
+        self.swarm("--retry", run, "--expect", re.search(r"Request ID: (\w+)", shown)[1], expected=1)
+        self.assertEqual(self.request.call_count, 5)
+        self.assertFalse(self.posts)
+
+    def test_mac_retry_button_and_cancellation_never_loop_or_dispatch_finished_tracks(self):
+        run = self.partial()
+        with patch.object(sys, "platform", "darwin"), patch("swarm.subprocess.run") as dialog:
+            dialog.return_value = subprocess.CompletedProcess([], 0, "Keep results\n")
+            self.swarm("--retry", run, "--dialog", expected=1)
+            self.request.assert_not_called()
+            summary = dialog.call_args.args[0][-1]
+            self.assertIn("Core bottleneck", summary)
+            self.assertIn(PRO, summary)
+            self.assertNotIn("Try σ", summary)
+            dialog.return_value = subprocess.CompletedProcess([], 0, "Retry missing\n")
+            self.bad_pro = True
+            shown = self.swarm("--retry", run, "--dialog", expected=1)
+            self.assertIn("4/5", shown)
+            self.assertEqual(dialog.call_count, 2)
+            self.assertEqual(len(self.posts), 2)
+            newer = Path(re.search(r"Run directory: (.*)", shown)[1])
+            self.bad_pro = False
+            self.posts.clear()
+            self.swarm("--retry", newer, "--dialog")
+            self.assertEqual([m for m, _, _ in self.posts], [PRO])
+
+    def test_terminal_keeps_results_by_default_and_offers_only_one_retry(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        with patch("sys.stdin", Terminal()), patch("io.StringIO", Terminal):
+            with patch("builtins.input", return_value="") as choose:
+                self.bad_pro = True
+                self.swarm("Consider other baselines.", expected=1)
+                choose.assert_called_once()
+                self.assertEqual(len(self.posts), 5)
+            with patch("builtins.input", return_value="r") as choose:
+                self.swarm("Consider other baselines.", expected=1)
+                choose.assert_called_once()
+                self.assertEqual(len(self.posts), 11)
 
     def test_credential_in_one_reply_is_withheld_from_all_saved_files(self):
         self.pro_answer = "For example, use password = 'private12345' in this script."

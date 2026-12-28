@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -356,6 +356,33 @@ def why_not_learning(new, old):
     return f"moved {new['change'] / old['change']:.1%} as far"
 
 
+def missing_tensors(new, good, before, after):
+    """Compare vanished names with genuinely new learners, allowing one-to-one renames."""
+    removed = defaultdict(list)
+    for name in before.keys() - new["params"].keys():
+        removed[before[name]["size"]].append(name)
+    if not removed:
+        return [], 0
+
+    def behavior(p):
+        return p["requires_grad"], p["optimized"], p["lr"], p["grad"], p["change"]
+
+    added = defaultdict(Counter)
+    for name in after.keys() - good["params"].keys():
+        weight = after[name]
+        added[weight["size"]][behavior(weight)] += 1
+
+    # A size match alone is ambiguous. Count each candidate once and avoid
+    # guessing which specific name disappeared among indistinguishable tensors.
+    unresolved, lost = [], 0
+    for size, names in removed.items():
+        candidates = added[size]
+        if Counter(behavior(before[name]) for name in names) - candidates:
+            unresolved.extend(names)
+            lost += max(0, len(names) - sum(candidates.values()))
+    return unresolved, lost
+
+
 def compare_training(new, good):
     before, after = learned(good), learned(new)
     if new["steps"] < 0.97 * good["steps"]:
@@ -364,14 +391,24 @@ def compare_training(new, good):
                if name in new["params"]}
     stopped = {name: why for name, why in stopped.items() if why}
     sizes = [sum(p["size"] for p in table.values()) for table in (after, before)]
+    unresolved, lost = missing_tensors(new, good, before, after)
+    problem = ""
     if stopped:
-        yield "parameters_stopped_learning", (
+        problem = (
             f"{len(stopped)} of {len(before)} weight tensors that learned in known-good no longer learn normally: "
             f"{some(f'{name} ({why})' for name, why in stopped.items())}.")
-    elif sizes[0] < 0.97 * sizes[1]:
-        yield "parameters_stopped_learning", (
-            f"Training updates {sizes[0]:,} weight values; known-good updated {sizes[1]:,}. "
-            f"Missing: {some(set(before) - set(after))}.")
+    elif lost or sizes[0] < 0.97 * sizes[1]:
+        problem = f"Training updates {sizes[0]:,} weight values; known-good updated {sizes[1]:,}."
+    if lost:
+        if lost == len(unresolved):
+            problem += f" Missing: {some(unresolved)}."
+        else:
+            problem += f" Missing at least {lost} of {len(unresolved)} tensors. Check {some(unresolved)}."
+    if problem:
+        yield "parameters_stopped_learning", problem
+    if unresolved and not lost:
+        yield "training_changed", (f"Check for a rename of {some(unresolved)}. The new tensors match in size "
+                                   "but learned differently.")
     shared = [name for name in before if name in after and name not in stopped]
     rates = {n: (after[n]["lr"], before[n]["lr"]) for n in shared if differs(after[n]["lr"], before[n]["lr"], 1.2)}
     if rates:

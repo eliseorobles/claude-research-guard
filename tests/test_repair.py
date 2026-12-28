@@ -48,7 +48,7 @@ class RepairTests(unittest.TestCase):
         self.calls = self.work / "calls"
         self.source = self.root / "train.py"
         self.source.write_bytes(b"n = 1\r\n")
-        (self.root / "caught.py").write_text("from train import n\nassert n == 2\n")
+        self.caught("from train import n; self.assertEqual(n, 2)")
         (self.root / "saved.py").write_text("from train import n\nassert n > 0\n")
         self.git("init", "-q")
         self.git("add", ".")
@@ -59,8 +59,12 @@ class RepairTests(unittest.TestCase):
             binary.write_text(f"#!{sys.executable}\n" + HELPER + script)
             binary.chmod(0o755)
         self.flags = ["--file", "train.py", "--problem", "The batch is too small.", "--launch", "--provider", "agy"]
-        self.test = ["--test", "python3 caught.py"]
+        self.test = ["--test", "python3 -m unittest caught"]
         self.answer()
+
+    def caught(self, assertion):
+        (self.root / "caught.py").write_text(
+            "import unittest\nclass Train(unittest.TestCase):\n    def test_training(self):\n        " + assertion + "\n")
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root)
@@ -76,7 +80,7 @@ class RepairTests(unittest.TestCase):
         return done.stdout + done.stderr
 
     def test_codex_applies_only_after_original_and_saved_checks(self):
-        self.fix("--save-check", "python3 saved.py", "--save-check", "python3 caught.py")
+        self.fix("--save-check", "python3 saved.py", "--save-check", self.test[1])
         self.assertIn("python3 saved.py", self.fix("--show"))
         self.assertFalse(self.calls.exists())
         self.flags[-1] = "codex"
@@ -98,14 +102,14 @@ class RepairTests(unittest.TestCase):
         (self.root / "my file.py").write_text("n = 1")
         self.flags[1] = "my file.py"
         self.answer("my file.py")
-        (self.root / "caught.py").write_text("assert open('my file.py').read() == 'n = 2'")
+        self.caught("from pathlib import Path; self.assertEqual(Path('my file.py').read_text(), 'n = 2')")
         self.fix(*self.flags, *self.test)
         self.assertEqual(self.calls.read_text(), "agy\n")
         self.assertEqual((self.root / "my file.py").read_bytes(), b"n = 2")
 
     def test_failures_leave_sources_and_index_alone(self):
-        for test, saved in (("raise SystemExit(1)", "pass"), ("from train import n\nassert n == 2", "raise SystemExit(2)")):
-            (self.root / "caught.py").write_text(test)
+        for test, saved in (("self.fail()", "pass"), ("from train import n; self.assertEqual(n, 2)", "raise SystemExit(2)")):
+            self.caught(test)
             (self.root / "saved.py").write_text(saved)
             self.fix("--save-check", "python3 saved.py")
             shown = self.fix(*self.flags, *self.test, expected=1)
@@ -122,12 +126,35 @@ class RepairTests(unittest.TestCase):
         self.assertFalse(list(self.home.rglob("check-*.log")))
 
     def test_an_unrelated_passing_check_does_not_authorize_a_fix(self):
-        shown = self.fix(*self.flags, "--test", "python3 saved.py")
+        self.caught("self.assertTrue(True)")
+        shown = self.fix(*self.flags, *self.test)
         self.assertIn("test already passes", shown)
         self.assertIn("Nothing was applied", shown)
         self.assertEqual(self.source.read_bytes(), b"n = 1\r\n")
 
+    def test_unknown_runner_previews_without_executing_it(self):
+        shown = self.fix(*self.flags, "--test", "python3 saved.py")
+        self.assertIn("can't verify individual tests", shown)
+        self.assertIn("Nothing was applied", shown)
+        self.assertFalse(list(self.home.rglob("before.log")))
+        self.assertEqual(self.source.read_bytes(), b"n = 1\r\n")
+
+    def test_disappearing_failure_previews_even_if_another_test_passes(self):
+        (self.root / "caught.py").write_text(
+            "from train import n\nimport unittest\nclass Train(unittest.TestCase):\n"
+            "    def test_other(self): pass\n"
+            "    @unittest.skipIf(n == 2, 'disabled')\n"
+            "    def test_training(self): self.assertEqual(n, 2)\n")
+        shown = self.fix(*self.flags, *self.test)
+        self.assertIn("same tests", shown)
+        self.assertIn("Nothing was applied", shown)
+        record, = self.home.rglob("result.json")
+        self.assertEqual(json.loads(record.read_text())["status"], "preview")
+        self.assertEqual(self.source.read_bytes(), b"n = 1\r\n")
+
     def test_a_helper_cannot_grade_itself_by_rewriting_the_test(self):
+        self.assertTrue(repair.test_file("caught.py", [["python3", "-m", "unittest", "caught.Train"]]))
+        self.assertTrue(repair.test_file("caught.py", [["pytest", "./caught.py::Train"]]))
         (self.root / "test.py").write_text("n = 1\n")
         self.answer("test.py")
         shown = self.fix("--file", "test.py", *self.flags[2:], *self.test)

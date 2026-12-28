@@ -40,6 +40,7 @@ CREDENTIAL = re.compile(
     r"""\b(?:[\w-]*[-_])?(?:token|api[-_]?key|secret|password|passwd|passphrase|accesskey|cookie)"""
     r"""["']?\s*[:=]\s*(?:["'][^"'\n]+["']|[\w./+-]+(?:\s|$))""", re.I)
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+EXCERPT_BYTES = 3000
 
 
 def _priority(name):
@@ -169,16 +170,50 @@ def _chunks(entries):
         start, size = 0, 0
         for i, line in enumerate(lines):
             n = len(line.encode())
-            if n + size > 3000:
+            if n + size > EXCERPT_BYTES:
                 if start < i:
                     yield item["name"], start + 1, i, "".join(lines[start:i])
                 start, size = i, 0
-            if n > 3000:
+            if n > EXCERPT_BYTES:
                 start = i + 1
             else:
                 size += n
         if start < len(lines):
             yield item["name"], start + 1, len(lines), "".join(lines[start:])
+
+
+def coverage(entries, included):
+    """Report excluded line ranges and shared selections locally, without retaining their contents."""
+    oversized = []
+    for item in entries:
+        name = item["name"]
+        for number, line in enumerate(item["content"].splitlines(keepends=True), 1):
+            if len(line.encode()) > EXCERPT_BYTES:
+                if oversized and oversized[-1][0] == name and oversized[-1][2] == number - 1:
+                    oversized[-1][2] = number
+                else:
+                    oversized.append([name, number, number])
+    by_span = {}
+    tracks = included if isinstance(included, dict) else {"flash": included}
+    for slug, spans in tracks.items():
+        for span in spans:
+            by_span.setdefault(tuple(span), []).append(slug)
+    return {"oversized": oversized,
+            "repeated": [[*span, slugs] for span, slugs in by_span.items() if len(slugs) > 1]}
+
+
+def report_coverage(details):
+    """Keep long lists in the local context.json file."""
+    for key, label in (("oversized", f"Skipped lines over {EXCERPT_BYTES:,} bytes"),
+                       ("repeated", "Shared repository excerpts")):
+        spans = details[key]
+        if spans:
+            print(label)
+            for name, first, last, *tracks in spans[:4]:
+                suffix = " (" + ", ".join(tracks[0]) + ")" if tracks else ""
+                print(f"  {name}:{first}-{last}{suffix}")
+            if len(spans) > 4:
+                print(f"  {len(spans) - 4} more in context.json")
 
 
 def _words(text):
@@ -189,44 +224,65 @@ def _words(text):
 
 def excerpts(brief, entries, focus_terms, budget):
     """Rank matching lines locally and divide the total byte budget among the requested perspectives."""
-    used, included, excerpts = {}, {}, {}
+    used, selected, extras = Counter(), {}, {}
     question = _words(brief) - _words("what this with should that would could from which about have without "
                                       "recommend identify where original using research please improve")
     chunks = []
     frequency = Counter()
     for name, first, last, body in _chunks(entries):
+        if not body.strip():
+            continue
         text = json.dumps({"path": name, "lines": [first, last], "text": body}, ensure_ascii=False) + "\n"
         path_words, body_words = _words(name), _words(body)
         frequency.update(path_words | body_words)
-        chunks.append((name, first, last, path_words, body_words, text.encode()))
+        chunks.append((name, first, last, path_words, body_words, _priority(name)[0], text.encode()))
+    if entries and not chunks:
+        skipped = coverage(entries, [])["oversized"]
+        if skipped:
+            name, first, last = skipped[0]
+            raise ValueError(f"No repository excerpt fits. All nonblank lines exceed {EXCERPT_BYTES:,} bytes "
+                             f"(including {name}:{first}-{last}). Select shorter evidence instead.")
     # Prefer distinctive terms in the question over boilerplate shared across many files.
     distinct = {word: min(6, (len(chunks) // max(1, frequency[word])).bit_length()) for word in question}
+    # Reserve one relevant excerpt per reviewer before any reviewer takes a second.
     for slug, terms in focus_terms.items():
-        remaining = budget // (len(focus_terms) - len(excerpts))
+        remaining = budget // (len(focus_terms) - len(selected))
         focus = _words(terms)
 
         def rank(chunk):
-            name, first, _, path_words, body_words, _ = chunk
-            relevance = (3 * len(focus & path_words) + min(6, len(focus & body_words))
+            name, first, _, path_words, body_words, priority, _ = chunk
+            # A broad introduction can match dozens of words from a long brief. Leave
+            # room for topic-specific code to outrank it on the relevant track.
+            relevance = (5 * len(focus & path_words) + 3 * min(6, len(focus & body_words))
                          + 3 * sum(distinct[w] for w in question & path_words)
-                         + sum(distinct[w] for w in question & body_words))
-            return (used.get((name, first), 0) * 8 - relevance, first, name)
+                         + min(18, sum(distinct[w] for w in question & body_words)))
+            return (not relevance, used[name, first], priority * 3 - relevance, first, name)
 
-        included[slug] = []
-        parts = []
-        for chunk in sorted(chunks, key=rank):
-            name, first, last, _, _, text = chunk
-            if rank(chunk)[0] >= 0 and parts:
-                break  # don't pad the request with irrelevant or already covered evidence
-            if len(text) <= remaining:
-                parts.append(text)
-                remaining -= len(text)
-                budget -= len(text)
-                included[slug].append([name, first, last])
-                used[name, first] = used.get((name, first), 0) + 1
-        if entries and not included[slug]:
+        ordered = sorted((rank(chunk), i) for i, chunk in enumerate(chunks))
+        selected[slug] = []
+        extras[slug] = [chunks[i] for score, i in ordered if not score[0]]
+        for _, i in ordered:
+            chunk = chunks[i]
+            if len(chunk[-1]) <= remaining:
+                selected[slug].append(chunk)
+                budget -= len(chunk[-1])
+                used[chunk[:2]] += 1
+                break
+        if entries and not selected[slug]:
             raise ValueError("No repository excerpt fits. Reduce the brief or use a more focused folder.")
-        excerpts[slug] = b"".join(parts)
+
+    # Reuse is only needed when distinct relevant excerpts wouldn't fit all the reviewers.
+    excerpts, included = {}, {}
+    for slug, parts in selected.items():
+        remaining = budget // (len(focus_terms) - len(excerpts))
+        for chunk in extras[slug]:
+            if not used[chunk[:2]] and len(chunk[-1]) <= remaining:
+                parts.append(chunk)
+                used[chunk[:2]] += 1
+                remaining -= len(chunk[-1])
+                budget -= len(chunk[-1])
+        included[slug] = [list(chunk[:3]) for chunk in parts]
+        excerpts[slug] = b"".join(chunk[-1] for chunk in parts)
     return excerpts, included
 
 

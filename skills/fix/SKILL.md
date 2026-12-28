@@ -26,7 +26,7 @@ Keep the user in control. A warning is a reason to investigate. It tells you not
      --goal "The encoder should learn from every batch." --test "python3 -m unittest tests.test_train"
    ```
 
-4. Tell the user what failed, what it could affect, which files will go to the chosen helper, and which checks will run. Explain that checks run on copies with their account's permissions. If there is a test, say “I'll apply the fix only if the original fails and the new copy passes your checks.” Otherwise say “I'll show you the suggestion first. Your files will stay as they are.”
+4. Tell the user what failed, what it could affect, which files will go to the chosen helper, and which checks will run. Explain that checks run on copies with their account's permissions. For `python -m unittest`, `python -m pytest`, `pytest` or `py.test`, say “I'll check which tests failed. The same tests must pass on the new copy, along with your saved checks. If I can't confirm that, I'll show you the suggestion.” For other commands or no test, say “I'll show you the suggestion first. Your files will stay as they are.”
 
    Use AskUserQuestion when available. Ask **Who should try the fix?** Offer **Codex**, **Antigravity** and **Leave it for now**. Use plain chat if needed. Wait for the user's choice before sending anything. If they already chose a helper for this exact scope, use that choice. Do not silently switch helpers or change their saved checks.
 

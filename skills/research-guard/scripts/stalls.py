@@ -16,6 +16,7 @@ MESSAGES = {
     "repeated_research": "The same research request came up three times. Try a different hypothesis or source.",
 }
 WRITES = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+COMMAND_FAILURES = {"command_retry", "environment_retry"}
 ENVIRONMENT = re.compile(
     r"timed? out|timeout|etimedout|command not found|is not recognized|no such file or directory|no module named|"
     r"permission denied|no space left|out of memory|cannot allocate memory|too many open files|"
@@ -126,11 +127,13 @@ def observe(state: dict, data: dict) -> dict | None:
         del seen[:-96]
     counts = state.setdefault("counts", {})
     previous, count = counts.pop(key, (None, 0))
-    if kind == "progress" or previous in ("command_retry", "environment_retry") and not failed:
+    if kind == "progress" or previous in COMMAND_FAILURES and not failed:
         counts.clear()
     if kind in (None, "progress"):
         return None
-    count = min(count + 1, 4) if previous == kind else 1
+    # Count the command's failures together. The latest error only selects the hint.
+    repeated = previous == kind or previous in COMMAND_FAILURES and kind in COMMAND_FAILURES
+    count = min(count + 1, 4) if repeated else 1
     counts[key] = [kind, count]
     if len(counts) > 32:
         del counts[next(iter(counts))]

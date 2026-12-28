@@ -53,9 +53,11 @@ python3 "$guard/canary.py" status
 
 `setup` runs the committed code and records it as known-good. Choose settings that finish in 10 to 60 seconds. `--link` names data or other ignored folders that the run needs. The scorer loads the file in `$RESEARCH_GUARD_CHECKPOINT` and prints `{"score": 2.31, "lower_is_better": true}` as its last line. The scorer always uses your project's code as it was at `setup`, so an edited metric cannot change the score.
 
-A run fails when the score is more than 3% worse (`--tolerance`), a weight stopped learning, more than 3% fewer optimizer steps ran, or other data files were read. What it cannot do:
+A run fails when the score is more than 3% worse (`--tolerance`), a weight stopped learning, more than 3% fewer optimizer steps ran, or other data files were read. The canary checks each previously learning tensor, including components below 3% of total weight size. It compares disappeared names with new learners one-to-one. A tensor with no same-size replacement fails the run. A possible rename with different optimizer or learning measurements gets a review note.
 
-- Damage that costs less than that in a short run can pass.
+Limits include the following.
+
+- Two unrelated tensors can share the same size and behavior. Guard cannot prove a rename. Small score changes can also pass a short run.
 - A data file above 64 MB is compared by size and three samples, and only the first 200 linked files that the run read are compared.
 - When loader processes read the data, the canary cannot tell training reads from evaluation reads.
 - The training command runs with your own permissions and is not sandboxed. Python code in the run cannot write to linked data or to the real project, but another program that it starts can.
@@ -75,7 +77,7 @@ The name has to appear within the first 80 characters of a reply. It is a cheap 
 
 ### When work stalls
 
-The Claude Code plugin watches selected foreground tool results within each prompt. Three matching shell failures, successful test runs, reviews or research requests produce a single suggestion. The detector recognizes repeated WebSearch and WebFetch calls, research agents and `guard.py research --brief` commands. A successful edit, a recognized file-changing command or recovery from a failure resets the counters. There is no change to the training verdict or known-good baseline. Use repeated measurements when they serve an experiment.
+The Claude Code plugin watches selected foreground tool results within each prompt. Three matching shell failures, successful test runs, reviews or research requests produce a single suggestion. Failures of one command count together even if a setup failure turns into an assertion failure. The latest error selects the hint. The detector recognizes repeated WebSearch and WebFetch calls, research agents and `guard.py research --brief` commands. A successful edit, a recognized file-changing command or recovery from a failure resets the counters. There is no change to the training verdict or known-good baseline. Use repeated measurements when they serve an experiment.
 
 The detector keeps a bounded set of counts and fingerprints per session. It does not read the transcript, save tool output or execute commands from an error. It can miss compound shell commands, changed prompts, background jobs or edits made by other programs. A warning describes what repeated, without judging intent.
 
@@ -96,7 +98,7 @@ research-guard brainstorm "How could we improve retrieval recall without increas
 research-guard brainstorm --swarm --brief question.md --repo . --prepare-only
 ```
 
-Check the listed files and input size. Open the printed run folder to inspect the prompts and `context.json`, which records selected line ranges and files skipped during screening. Replace `--prepare-only` with `--expect ID` using the printed request ID. The request stops before sending if the selected content or effort changed. Without `--prepare-only`, the command makes the chosen requests immediately.
+Check the listed files and input size. Open the printed run folder to inspect the prompts and `context.json`, which records selected line ranges and files skipped during screening. Guard reserves a relevant excerpt for each reviewer before assigning extra excerpts. It lists shared ranges under `repeated` and lines exceeding 3,000 UTF-8 bytes including their line ending under `oversized`. These notes stay local. If a skipped line matters, prepare a shorter, screened version as explicit evidence. Replace `--prepare-only` with `--expect ID` using the printed request ID. The request stops before sending if the selected content or effort changed. Without `--prepare-only`, the command makes the chosen requests immediately.
 
 | Setting | Quick Flash | Five reports |
 | --- | --- | --- |
@@ -121,6 +123,25 @@ research-guard brainstorm "Which idea is cheapest to disprove?" --follow-up PATH
 
 **Saved results.** By default, `~/.research-guard/brainstorms/` holds prompts, visible answers, minimal receipts and hashes. Use `RESEARCH_GUARD_HOME` or `--runs-dir` to change the location. Treat the files as private. Guard screens answers for recognizable credentials before saving them. If a report fails, the others remain available. The run exits 1 and `verify --allow-partial` checks the surviving reports. The index collects the recommendations and links. In Claude Code the caller synthesizes the results. Models have no live search or tools. Test the ideas and check current primary sources before claiming an improvement over the state of the art.
 
+### Retry missing reports
+
+After a partial five-report run, Claude Code offers **Keep results** or **Retry missing**. In a terminal, press Enter to stop or type `r` to retry once. On macOS, add `--dialog` to the five-report command for clickable buttons. You can also reopen an incomplete run with the following command.
+
+```sh
+research-guard brainstorm --retry PATH_TO_RUN --dialog
+```
+
+The prompt lists the missing reports, original models, effort and total input bytes. Each missing reviewer receives a shorter task, the original brief and explicit evidence, and at most the first ranked excerpt from that reviewer's saved prompt. No new project files are read. A successful answer stays local. A retry can use subscription quota. It never loops or switches models.
+
+For scripts or a local preview, use the original run path in both commands. Review the missing reports' new `prompt.txt` files and use the request ID printed by the first command.
+
+```sh
+research-guard brainstorm --retry PATH_TO_RUN --prepare-only
+research-guard brainstorm --retry PATH_TO_RUN --expect ID
+```
+
+A retry creates a fresh run with a combined index and copies the verified replies and receipts. The original run stays intact. Use `verify` on the new directory or `verify --allow-partial` if some reports still failed. For any further retry, select the newest run. The retry input limit counts only outgoing prompts. A script without a dialog or matching ID cannot dispatch a retry.
+
 ### Choose who tries a fix
 
 In Claude Code, run **`/research-guard:fix`**. In a terminal, run **`research-guard fix`** or use the Python commands below. The interactive flow shows the latest project warning and asks what should happen, which files to share, which test failed and who should try the fix. You can cancel without sending anything.
@@ -133,7 +154,9 @@ python3 "$guard/guard.py" fix --save-check "python3 -m unittest tests.test_metri
 python3 "$guard/guard.py" fix
 ```
 
-`--save-check` replaces the list for this Git project. Repeat it on one line to save several checks. Each command runs directly, without a shell. Use paths relative to the project root so each check sees the copy. Checks are optional, and the failing test is always required for automatic application.
+`--save-check` replaces the list for this Git project. Repeat it on one line to save several checks. Each command runs directly, without a shell. Use paths relative to the project root so each check sees the copy. Saved checks are optional and may include custom build and lint commands. Automatic application requires a failing test run with `python -m unittest`, `python -m pytest`, `pytest` or `py.test`. Use the Python executable for your project. The pytest runner must already be installed in that environment.
+
+Guard records the tests that actually ran using unittest or pytest callbacks. At least one test must fail on the original copy. Every test that ran normally on that copy must pass on the proposal. Extra passing tests are fine. Skips, expected failures, empty suites and a passing exit code alone cannot establish a fix. If Guard cannot identify the tests, including with custom scripts and unsupported wrappers, it shows the patch for review. Test IDs depend on a trusted project and test runner.
 
 For a specific finding, preview the exact request locally. Use `--problem` to describe a different issue, or omit it to use the last warning. Verify that the warning belongs to this task.
 

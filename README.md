@@ -13,7 +13,7 @@
 
 ## When the agent gets stuck
 
-After three matching failed commands, successful test runs, research requests or reviews in one prompt, Guard gives a warning. It keeps the training verdict separate. A repeated test might be intentional.
+After three matching failed commands, successful test runs, research requests or reviews in one prompt, Guard gives a warning. Failures of the same command count together even if the error changes. Guard keeps the training verdict separate. A repeated test might be intentional.
 
 > The same command failed three times. Check for a setup problem or timeout, then try one small test.
 
@@ -24,7 +24,9 @@ When research stalls, choose what happens next. The warning stays on your machin
 | **Quick Flash** | `/research-guard:brainstorm` uses one **DeepSeek V4.1 Flash** request through **OpenCode Go**. Share the goal, constraints, evidence and previous attempts. Start here to conserve quota. |
 | **Five reports** | `/research-guard:brainstorm --swarm` asks four Flash reviewers about the thesis, bottleneck, architecture and scaling. **DeepSeek V4 Pro** looks for prior art and unconventional ideas. You get five linked Markdown reports and a local index. |
 | **Try a local check** | Keep working without sending anything to another model. |
-| **Try a tested fix** | `/research-guard:fix` shows the files to share and lets you choose **Codex** or **Antigravity**. Guard applies edits only when your test fails on the original copy and the new copy passes that test and your saved checks. Without a reproducing test, you get a preview. |
+| **Try a tested fix** | `/research-guard:fix` shows the files to share and lets you choose **Codex** or **Antigravity**. Guard applies edits only when your test fails on the original copy and the new copy passes that test and your saved checks. Guard checks individual unittest and pytest results. If it cannot confirm the same tests passed, you get a preview. |
+
+**New in v0.7.0.** If only three reports finish, choose **Retry missing** to request just the other two once. Guard shows the model names and input size first. It keeps the completed reports and uses shorter prompts. You can also keep the results without spending more quota. [Retry options for Claude Code, Mac and terminal](docs/cli.md#retry-missing-reports)
 
 Try a brainstorm directly in Claude Code.
 
@@ -32,7 +34,7 @@ Try a brainstorm directly in Claude Code.
 /research-guard:brainstorm Our rare-class recall stopped improving. What can we test in one GPU hour?
 ```
 
-Quick Flash has a 32 KiB input budget. Five reports share 96 KiB total, with different code excerpts for each perspective. Models receive text and have no tools or live search. Verify any claim about the state of the art against primary sources. Local fix checks run with your account's permissions, so use trusted projects and commands. [Brainstorm and follow up](docs/cli.md#brainstorm-with-deepseek) · [Set up checks](docs/cli.md#choose-who-tries-a-fix)
+Quick Flash has a 32 KiB input budget. Five reports share 96 KiB total, with distinct relevant code excerpts where possible. The preview flags shared excerpts and lines too long to include. Models receive text and have no tools or live search. Verify any claim about the state of the art against primary sources. Local fix checks run with your account's permissions, so use trusted projects and commands. [Brainstorm and follow up](docs/cli.md#brainstorm-with-deepseek) · [Set up checks](docs/cli.md#choose-who-tries-a-fix)
 
 For suspected test app leaks, count copies before and after one test with `guard.py health --process MyApp --max-copies 1`. For a high-stakes independent review, use `guard.py audit --base main --blind` to leave out commit messages and separate summaries.
 
@@ -106,6 +108,8 @@ python3 ml-sabotage-study/replay.py --verify
 ---
 
 ## How to check every silent ML sabotage mode
+
+The [training canary](docs/cli.md) checks for missing components even when a small adapter accounts for less than 3% of the learned weights. A plausible rename with different training behavior gets a review note.
 
 | Reported symptom | Underlying defect | Deterministic check in this repo |
 | --- | --- | --- |

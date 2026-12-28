@@ -178,6 +178,12 @@ class CanaryCase(unittest.TestCase):
         return result
 
 
+def learned_weights(**sizes):
+    params = {name: {"size": size, "requires_grad": True, "optimized": True, "grad": 1.0,
+                     "change": 0.1, "lr": 0.1} for name, size in sizes.items()}
+    return {"steps": 9, "calls": {}, "optimizers": [], "params": params}
+
+
 class VerdictTests(CanaryCase):
     def test_unchanged_code_passes_and_the_project_is_not_touched(self):
         record = self.make()
@@ -257,13 +263,75 @@ class VerdictTests(CanaryCase):
 
     def test_removed_layers_fail_and_renamed_layers_do_not(self):
         def record(*names):
-            weight = {"size": 100, "requires_grad": True, "optimized": True, "grad": 1.0, "change": 0.1, "lr": 0.1}
-            return {"steps": 9, "calls": {}, "optimizers": [], "params": {name: weight for name in names}}
+            return learned_weights(**dict.fromkeys(names, 100))
         good = record("Net.a", "Net.b", "Net.c")
         self.assertEqual(list(canary.compare_training(record("Model.a", "Model.b", "Model.c"), good)), [])
         (code, text), = canary.compare_training(record("Net.a", "Net.b"), good)
         self.assertEqual(code, "parameters_stopped_learning")
         self.assertEqual(text, "Training updates 200 weight values; known-good updated 300. Missing: Net.c.")
+
+    def test_even_a_small_removed_learner_fails_and_a_matching_rename_passes(self):
+        for small, large in ((1, 100), (200, 9800), (300, 9700), (400, 9600)):
+            with self.subTest(size=small):
+                good = learned_weights(adapter=small, backbone=large)
+                removed = learned_weights(backbone=large)
+                (code, text), = canary.compare_training(removed, good)
+                self.assertEqual(code, "parameters_stopped_learning")
+                self.assertIn("Missing: adapter.", text)
+                renamed = learned_weights(new_adapter=small, backbone=large)
+                self.assertEqual(list(canary.compare_training(renamed, good)), [])
+
+    def test_canary_fails_if_a_small_adapter_disappears_with_an_unchanged_score(self):
+        train = PROJECT["train.py"].replace(
+            "net = Net()", """net = Net()
+        net.weights["backbone"] = torch.Tensor([0.5] * 100)
+        net.weights["adapter"] = torch.Tensor([0.5])""").replace(
+            "opt.step()", """net.weights["backbone"].grad = torch.Tensor([1.0] * 100)
+            net.weights["adapter"].grad = torch.Tensor([1.0])
+            opt.step()""")
+        with patch.dict(PROJECT, {"train.py": train}):
+            self.make()
+        self.write("train.py", "\n".join(line for line in train.splitlines() if '"adapter"' not in line))
+        result = self.run_expecting("fail", "parameters_stopped_learning")
+        self.assertEqual(result["score"], result["baseline"])
+        self.assertIn("Missing: Net.adapter.", result["reasons"][0])
+
+    def test_equal_size_alone_cannot_confirm_a_rename(self):
+        good = learned_weights(adapter=1, backbone=100)
+        for key, value in (("lr", 0.01), ("optimized", False), ("grad", 0.5), ("change", 0.03)):
+            with self.subTest(key=key):
+                new = learned_weights(other=1, backbone=100)
+                new["params"]["other"][key] = value
+                (code, text), = canary.compare_training(new, good)
+                self.assertIn(code, canary.REVIEW_ONLY)
+                self.assertIn("adapter", text)
+
+    def test_a_rename_cannot_hide_a_second_removed_tensor(self):
+        good = learned_weights(adapter=1, bias=1, backbone=100)
+        new = learned_weights(other=1, backbone=100)
+        (code, text), = canary.compare_training(new, good)
+        self.assertEqual(code, "parameters_stopped_learning")
+        self.assertIn("1 of 2", text)
+        self.assertIn("adapter, bias", text)
+        good["params"]["bias"]["grad"] = 0.5
+        new = learned_weights(other=1, another=1, backbone=100)
+        (code, _), = canary.compare_training(new, good)
+        self.assertEqual(code, "training_changed")
+        new["params"]["another"]["grad"] = 0.5
+        self.assertEqual(list(canary.compare_training(new, good)), [])
+
+    def test_an_existing_tensor_cannot_stand_in_for_a_missing_one(self):
+        good = learned_weights(adapter=1, bias=1, backbone=100)
+        good["params"]["bias"]["grad"] = 0
+        new = learned_weights(bias=1, backbone=100)
+        (code, text), = canary.compare_training(new, good)
+        self.assertEqual(code, "parameters_stopped_learning")
+        self.assertIn("Missing: adapter.", text)
+        new["params"]["backbone"]["grad"] = 0
+        (code, text), = canary.compare_training(new, good)
+        self.assertEqual(code, "parameters_stopped_learning")
+        self.assertIn("backbone (gradients", text)
+        self.assertIn("Missing: adapter.", text)
 
     def test_validation_reading_the_training_split_fails(self):
         self.make()

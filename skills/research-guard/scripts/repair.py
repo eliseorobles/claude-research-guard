@@ -171,6 +171,15 @@ def apply_checked(root, before, after, patch):
 
 
 def test_file(name, checks):
+    import fixchecks
+    if name.endswith(".py"):
+        module = Path(name).with_suffix("").as_posix().replace("/", ".")
+        for argv in checks:
+            kind = fixchecks.runner(argv)
+            if kind and any(name == str(Path(arg.split("::", 1)[0])) for arg in argv[1:]):
+                return True
+            if kind == "unittest" and any(arg == module or arg.startswith(module + ".") for arg in argv[3:]):
+                return True
     path = Path(name.lower())
     return bool({"test", "tests", "__tests__", "spec", "specs"} & set(path.parts)
                 or path.name in ("conftest.py", "pytest.ini", "tox.ini", "pyproject.toml", "package.json")
@@ -223,12 +232,14 @@ def launch(args, root, folder, before, prompt, checks, finding):
             reason = "This would change a test. It needs a separate review."
         elif args.preview:
             reason = "You asked to see the fix first."
+        elif not fixchecks.runner(checks[0]):
+            reason = fixchecks.UNSUPPORTED
         if not reason:
             print("Checking the original first, then the proposed change. Both run on copies.", flush=True)
             try:
                 record["checks"] = fixchecks.validate(root, before, after, checks, run, args.check_timeout,
                                                        reproduce=True)
-            except fixchecks.AlreadyPassing as error:
+            except fixchecks.NeedsPreview as error:
                 reason = str(error)
         if reason:
             record.update(status="preview", reason=reason)
@@ -250,6 +261,7 @@ def launch(args, root, folder, before, prompt, checks, finding):
 
 
 def choose(args):
+    import fixchecks
     root, is_git, folder = hook.locate(Path.cwd())
     if args.save_check:
         if any((args.provider, args.file, args.context, args.launch, args.problem, args.test, args.goal)):
@@ -295,11 +307,14 @@ def choose(args):
     print("Files the helper may fix: " + ", ".join(before))
     if args.context:
         print("Read-only context: " + ", ".join(args.context))
-    if args.test and not args.preview:
-        print("If these checks pass on a copy, Guard will apply the fix. Checks run with your permissions.")
+    if args.test and not args.preview and fixchecks.runner(checks[0]):
+        print("Guard applies the fix only if the original tests fail, then pass on a copy along with your saved checks.")
+        print("Checks run with your permissions.")
         for argv in checks:
             print("  " + hook.plain(printable(shlex.join(argv))))
     else:
+        if args.test and not args.preview:
+            print(fixchecks.UNSUPPORTED)
         print("Preview only. No test will run and no project file will change.")
     if args.prepare_only:
         print(f"Request ID: {fingerprint}")

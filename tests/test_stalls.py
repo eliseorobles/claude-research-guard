@@ -1,4 +1,5 @@
 """Replay tool events without running commands, contacting reviewers or reading transcripts."""
+from itertools import product
 import json
 from pathlib import Path
 import sys
@@ -37,6 +38,26 @@ class StallTests(unittest.TestCase):
         self.check_three("environment_retry", "test_app", error="Command timed out after 120s")
         self.check_three("environment_retry", "pytest", error="No module named pytest")
         self.check_three("environment_retry", "pytest", name="PowerShell", error="pytest is not recognized")
+
+    def test_mixed_failures_warn_once_at_three_using_the_latest_hint(self):
+        errors = {"No module named data": "environment_retry", "AssertionError": "command_retry"}
+        for sequence in product(errors, repeat=3):
+            with self.subTest(sequence=sequence):
+                self.state = {}
+                alerts = [(i, alert["kind"]) for i, error in enumerate((*sequence, *errors, *errors), 1)
+                          if (alert := self.event(error=error))]
+                self.assertEqual(alerts, [(3, errors[sequence[-1]])])
+
+    def test_mixed_failures_respect_duplicate_ids_other_commands_and_progress(self):
+        for progress in ("Edit", "Bash"):
+            self.assertIsNone(self.event(error="timeout"))
+            self.assertIsNone(self.event(tool_response={"is_error": True, "stderr": "AssertionError"},
+                                         tool_use_id=progress))
+            self.assertIsNone(self.event(error="timeout", tool_use_id=progress))
+            self.assertIsNone(self.event("pytest other", error="timeout"))
+            self.assertIsNone(self.event(name=progress))
+            self.check_three("environment_retry", error="timeout")
+            self.assertIsNone(self.event(name="Write"))
 
     def test_successful_retry_resets_stale_failures_and_is_the_first_success(self):
         self.check_three("command_retry", error="AssertionError")
